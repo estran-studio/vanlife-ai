@@ -17,10 +17,33 @@ def run(region: Region) -> None:
     db.execute("INSTALL spatial; LOAD spatial;")
 
     tde_parquet = str(region.output_dir / "quebec_tde.parquet")
-    roads_parquet = str(region.output_dir / "quebec_roads.parquet")
     public_src = region.sources["public_lands"]
     admin_src = region.sources["admin_boundaries"]
-    roads_src = region.sources["roads"]
+
+    # Prefer the OSM-derived parquet (already filtered to drivable highway
+    # types at download). Fall back to AQréseau, which needs a class filter.
+    osm_roads = region.output_dir / "quebec_roads_osm.parquet"
+    aq_roads = region.output_dir / "quebec_roads.parquet"
+    if osm_roads.exists():
+        roads_parquet = str(osm_roads)
+        roads_class_filter_sql = "TRUE"   # no per-row filter
+        print(f"  roads source: {osm_roads.name} (osm — no class filter)")
+    elif aq_roads.exists():
+        roads_parquet = str(aq_roads)
+        roads_src = region.sources.get("roads")
+        roads_class_col = (roads_src.columns.get("class") if roads_src else None) or "ClsRte"
+        resource_prefix = (
+            region.taxonomy.roads_resource_prefix
+            or (roads_src.extras.get("resource_road_filter") if roads_src else None)
+            or "Accès aux ressources"
+        )
+        roads_class_filter_sql = f"r.{roads_class_col} LIKE '{resource_prefix}%'"
+        print(f"  roads source: {aq_roads.name} (shapefile — filter on {roads_class_col})")
+    else:
+        raise FileNotFoundError(
+            f"No roads parquet found — expected {osm_roads} or {aq_roads}. "
+            "Run download step first."
+        )
 
     sda_munic = str(region.raw_dir / admin_src.archive / admin_src.shapefile)
     out_parquet = str(region.output_dir / "discovery_zones.parquet")
@@ -29,11 +52,6 @@ def run(region: Region) -> None:
     vocation_col = public_src.columns.get("vocation", "VOCATION")
     admin_type_col = admin_src.columns.get("type", "MUS_DE_IND")
     admin_filter = admin_src.extras.get("municipal_filter", "Municipalité")
-    roads_class_col = roads_src.columns.get("class", "ClsRte")
-    resource_prefix = (
-        region.taxonomy.roads_resource_prefix
-        or roads_src.extras.get("resource_road_filter", "Accès aux ressources")
-    )
 
     free_values = []
     for entry in region.taxonomy.public_lands_free:
@@ -64,7 +82,7 @@ def run(region: Region) -> None:
             ST_GeomFromWKB(p.geom)
         )
         WHERE p.{vocation_col} IN ({free_sql})
-          AND r.{roads_class_col} LIKE '{resource_prefix}%'
+          AND ({roads_class_filter_sql})
     """
     )
 

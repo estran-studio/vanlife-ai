@@ -53,10 +53,14 @@ def _read_yaml(path: Path) -> Optional[Dict[str, Any]]:
 
 @dataclass
 class Source:
-    """One downloadable input dataset (e.g. PATP TDE shapefile)."""
-    url: str
-    archive: str
-    shapefile: str
+    """One input dataset. `type` decides how the downloader handles it:
+      - "shapefile": classic zip download + shp → parquet (default for back-compat)
+      - "overpass":  tiled OSM Overpass query → parquet
+    """
+    type: str = "shapefile"
+    url: str = ""
+    archive: str = ""
+    shapefile: str = ""
     encoding: str = "utf-8"
     crs: str = "EPSG:4326"
     columns: Dict[str, str] = field(default_factory=dict)
@@ -66,6 +70,11 @@ class Source:
     def shp_path(self) -> str:
         """Path to the shapefile inside <raw_dir>/<archive>/."""
         return os.path.join(self.archive, self.shapefile)
+
+    @property
+    def fallback_for(self) -> str | None:
+        """If set, this source is only downloaded when its primary fails."""
+        return self.extras.get("fallback_for")
 
 
 @dataclass
@@ -169,7 +178,7 @@ def load_region(region_id: str) -> Region:
     for key, body in sources_raw.items():
         body = dict(body)
         # Stash anything not on the dataclass into `extras`.
-        known = {"url", "archive", "shapefile", "encoding", "crs", "columns"}
+        known = {"type", "url", "archive", "shapefile", "encoding", "crs", "columns"}
         extras = {k: body.pop(k) for k in list(body.keys()) if k not in known}
         sources[key] = Source(extras=extras, **body)
 

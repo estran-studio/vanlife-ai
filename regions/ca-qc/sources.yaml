@@ -12,7 +12,30 @@ sources:
       vocation: VOCATION
       region_admin: NO_REG_ADM
 
+  # PRIMARY road source: OSM via Overpass. Coverage of forestry/track roads is
+  # ~38× denser than AQréseau in actively-logged territory (validated against
+  # Réserve faunique La Vérendrye: AQréseau 0.02 km/km², OSM 0.79 km/km²).
+  # OSM is also universally available — every future region we add can use the
+  # same downloader by just declaring its bbox.
+  roads_osm:
+    type: overpass
+    url: https://overpass-api.de/api/interpreter
+    archive: roads_osm           # tile JSON cache lives under raw/<id>/<archive>/
+    crs: "EPSG:3798"             # metric CRS the WKB is reprojected into (matches roads_crs)
+    output_basename: quebec_roads_osm
+    highway_filter:
+      - track            # forestry / dirt — the bread and butter
+      - unclassified     # rural connectors
+      - service          # driveways + facility access (noisy but useful for spots)
+      - tertiary         # paved liaisons toward backcountry
+    tile_size_deg: 2.0
+    request_delay_s: 1.5
+
+  # FALLBACK: AQréseau MERN. Only fetched if the Overpass primary fails (e.g.
+  # rate-limited, regional outage). Schema kept for road_zones step compat.
   roads:
+    type: shapefile
+    fallback_for: roads_osm
     url: https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/ESRI(SHP)/AQreseau_SHP.zip
     archive: roads
     shapefile: AQ_ROUTES.shp
