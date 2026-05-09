@@ -263,16 +263,27 @@
 					map.addLayer({ id: 'tde-zec-fill',    type: 'fill', source: 'tde-zec', paint: { 'fill-color': zecColor, 'fill-opacity': 0.45 } });
 					map.addLayer({ id: 'tde-zec-outline', type: 'line', source: 'tde-zec', paint: { 'line-color': zecColor, 'line-width': 2, 'line-opacity': 1 } });
 
-					// Exclusion overlay — flags PATP paid zones with bold red even if their WMS
-					// layer is hidden. Off by default; toggled by the "Mode focus libres" switch.
-					// NB: parcs nationaux not yet polygonalized — for now the WMS for parks must
-					// stay visible to know where parks are.
-					map.addLayer({ id: 'exclusion-fill',    type: 'fill', source: 'tde-zec',
-						paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.30 },
-						layout: { visibility: 'none' } });
-					map.addLayer({ id: 'exclusion-outline', type: 'line', source: 'tde-zec',
-						paint: { 'line-color': '#dc2626', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
-						layout: { visibility: 'none' } });
+					// Exclusion overlay — paints every paid/restricted zone in red, even when
+					// their individual WMS/PATP layer is hidden. Off by default; toggled by
+					// the "Mode focus libres" switch above the legend.
+					// Source = paid_zones.geojson (PATP ZEC/Réserve/Pourvoirie + parcs nationaux
+					// Qc/Canada + réserves écologiques/biodiversité/aquatiques + refuges fauniques).
+					try {
+						const paidResp = await fetch('/data/paid_zones.geojson');
+						if (paidResp.ok) {
+							const paidGeojson = await paidResp.json();
+							if (map.getSource('paid-zones')) map.removeSource('paid-zones');
+							map.addSource('paid-zones', { type: 'geojson', data: paidGeojson });
+							map.addLayer({ id: 'exclusion-fill', type: 'fill', source: 'paid-zones',
+								paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.30 },
+								layout: { visibility: 'none' } });
+							map.addLayer({ id: 'exclusion-outline', type: 'line', source: 'paid-zones',
+								paint: { 'line-color': '#dc2626', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
+								layout: { visibility: 'none' } });
+						}
+					} catch (e) {
+						console.warn('paid_zones.geojson unavailable — exclusion mode disabled', e);
+					}
 
 					const roadsResult = await conn.query(`SELECT geometry_json FROM roads WHERE geometry_json IS NOT NULL`);
 					const roadFeatures = roadsResult.toArray().map(row => ({
@@ -398,7 +409,7 @@
 						<span>Marquer les zones payantes (overlay rouge)</span>
 					</span>
 				</label>
-				<p class="exclusion-hint">Quand activé, les ZEC / Réserves / Pourvoiries sont surlignées en rouge même si leur couche WMS est cachée. Les parcs nationaux ne sont pas encore inclus dans ce masque — garder leurs couches visibles.</p>
+				<p class="exclusion-hint">Quand activé, toutes les zones payantes ou contrôlées sont surlignées en rouge — ZEC, Réserves fauniques, Pourvoiries, parcs nationaux Qc + Canada, réserves écologiques/biodiversité/aquatiques, refuges fauniques.</p>
 
 				<div class="legend">
 					<div class="legend-group legend-free">

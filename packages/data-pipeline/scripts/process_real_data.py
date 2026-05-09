@@ -13,6 +13,8 @@ from shapely.geometry import mapping
 TDE_URL = "https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Theme/Local/PATP/SHP/PATP_Affectation.zip"
 ROADS_URL = "https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/ESRI(SHP)/AQreseau_SHP.zip"
 SDA_URL = "https://diffusion.mern.gouv.qc.ca/diffusion/RGQ/Vectoriel/Theme/Local/SDA_20k/SHP/SDA.shp.zip"
+# Registre des aires protégées (parcs nationaux Qc + Canada, réserves écologiques, etc.)
+AIRES_URL = "https://stqc380donopppdtce01.blob.core.windows.net/donnees-ouvertes/Registre_aires_protegees/registre_aires_prot.zip"
 
 RAW_DIR = "packages/data-pipeline/raw"
 OUTPUT_DIR = "packages/data-pipeline/output"
@@ -79,6 +81,8 @@ def run_pipeline():
     tde_path = download_and_extract(TDE_URL, "tde")
     roads_path = download_and_extract(ROADS_URL, "roads")
     sda_path = download_and_extract(SDA_URL, "sda")
+    # Aires protégées — consumed by generate_paid_zones.py (no parquet step needed).
+    download_and_extract(AIRES_URL, "aires_protegees")
 
     # Extraction du nom du fichier SHP
     tde_shp = "Affectation_s.shp"
