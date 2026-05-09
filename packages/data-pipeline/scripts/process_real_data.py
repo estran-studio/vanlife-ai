@@ -1,12 +1,11 @@
-import duckdb
 import json
 import os
-import requests
 import zipfile
 
 import geopandas as gpd
 import pyarrow as pa
 import pyarrow.parquet as pq
+import requests
 from shapely.geometry import mapping
 
 # URLs officielles Données Québec
