@@ -6,6 +6,11 @@ for Quebec. Reads:
   <raw>/<sda_archive>/munic_s.shp
 Writes:
   <output>/quebec_tde_refined.parquet
+
+Geometries are simplified in a metric CRS (50 m tolerance) and coordinates
+rounded to 4 decimals before being written. At zoom 7-12 with semi-transparent
+fills these are visually indistinguishable from the raw polygons but ~5x
+smaller on disk.
 """
 from __future__ import annotations
 
@@ -15,11 +20,24 @@ import os
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pyproj
 from shapely.geometry import mapping, shape
-from shapely.ops import unary_union
+from shapely.ops import transform, unary_union
 from shapely.validation import make_valid
 
 from ..region import Region
+
+# Metric simplification tolerance + coord rounding precision.
+SIMPLIFY_M = 50
+COORD_DECIMALS = 4
+
+
+def _round_coords(obj, decimals=COORD_DECIMALS):
+    if isinstance(obj, list):
+        return [_round_coords(v, decimals) for v in obj]
+    if isinstance(obj, float):
+        return round(obj, decimals)
+    return obj
 
 
 def run(region: Region) -> None:
@@ -81,32 +99,45 @@ def run(region: Region) -> None:
     ).fetchall()
     print(f"    {len(tde_rows)} candidate features")
 
-    print("  Subtracting urban polygons ...")
-    names, vocations, reg_admins, geom_jsons = [], [], [], []
+    # Transformers between WGS84 (the geometry_json CRS) and the region's
+    # metric CRS — simplification is meaningful in metres, not degrees.
+    metric_crs = region.lands_crs or "EPSG:32198"
+    to_metric = pyproj.Transformer.from_crs("EPSG:4326", metric_crs, always_xy=True).transform
+    to_wgs = pyproj.Transformer.from_crs(metric_crs, "EPSG:4326", always_xy=True).transform
+
+    print(f"  Subtracting urban polygons + simplifying ({SIMPLIFY_M} m) ...")
+    names, vocations, geom_jsons = [], [], []
     skipped = 0
-    for i, (nom, vocation, reg, geom_json) in enumerate(tde_rows):
+    for i, (nom, vocation, _reg, geom_json) in enumerate(tde_rows):
         if i % 500 == 0:
             print(f"    {i}/{len(tde_rows)} ...")
         try:
             zone_geom = make_valid(shape(json.loads(geom_json)))
-            result = make_valid(zone_geom.difference(urban_union))
-            if result.is_empty:
+            diff = make_valid(zone_geom.difference(urban_union))
+            if diff.is_empty:
                 skipped += 1
                 continue
+            # simplify in metric, then back to WGS84 for storage
+            metric = transform(to_metric, diff).simplify(SIMPLIFY_M, preserve_topology=True)
+            if metric.is_empty:
+                skipped += 1
+                continue
+            wgs = transform(to_wgs, metric)
+            geom_dict = mapping(wgs)
+            geom_dict["coordinates"] = _round_coords(geom_dict.get("coordinates"))
             names.append(nom)
             vocations.append(vocation)
-            reg_admins.append(reg)
-            geom_jsons.append(json.dumps(mapping(result)))
+            geom_jsons.append(json.dumps(geom_dict, separators=(",", ":")))
         except Exception:
             skipped += 1
 
     print(f"    kept {len(names)}, dropped {skipped}")
 
+    # NO_REG_ADM dropped — never read by the web app.
     table = pa.table(
         {
             name_col: pa.array(names, type=pa.string()),
             vocation_col: pa.array(vocations, type=pa.string()),
-            region_admin_col: pa.array(reg_admins, type=pa.string()),
             "geometry_json": pa.array(geom_jsons, type=pa.string()),
         }
     )
