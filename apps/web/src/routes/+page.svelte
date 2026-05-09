@@ -32,19 +32,28 @@
 	}
 
 	// ── Map layers (territory + roads) ───────────────────────────────────────
-	let layers: Record<string, { id: string; label: string; dot: string; visible: boolean }> = {
-		zec:        { id: 'zec-wms-layer',        label: "Zone d'exploitation contrôlée (ZEC)", dot: 'zec',        visible: true },
-		reserve:    { id: 'reserve-wms-layer',     label: 'Réserve faunique',                    dot: 'reserve',    visible: true },
-		pourvoirie: { id: 'pourvoirie-wms-layer',  label: 'Pourvoirie à droits exclusifs',        dot: 'pourvoirie', visible: true },
-		stf:        { id: 'stf-wms-layer',         label: 'Forêt publique provinciale (STF)',     dot: 'stf',        visible: true },
-		roads:      { id: 'discovery-roads-layer', label: "Routes d'accès aux ressources",        dot: 'road',       visible: true },
+	// `id` may be a single layer or an array (paired fill+outline toggled together).
+	let layers: Record<string, { id: string | string[]; label: string; dot: string; visible: boolean }> = {
+		zec:        { id: 'zec-wms-layer',                            label: "Zone d'exploitation contrôlée (ZEC)", dot: 'zec',        visible: true },
+		reserve:    { id: 'reserve-wms-layer',                        label: 'Réserve faunique',                    dot: 'reserve',    visible: true },
+		pourvoirie: { id: 'pourvoirie-wms-layer',                     label: 'Pourvoirie à droits exclusifs',       dot: 'pourvoirie', visible: true },
+		stf:        { id: 'stf-wms-layer',                            label: 'Forêt publique provinciale (STF)',    dot: 'stf',        visible: true },
+		tdeBg:      { id: ['tde-bg-fill', 'tde-bg-outline'],          label: 'Terres publiques (PATP)',             dot: 'tde-bg',     visible: true },
+		tdeZec:     { id: ['tde-zec-fill', 'tde-zec-outline'],        label: 'Zones nommées PATP (cumul ZEC/Réserve/Pourvoirie)', dot: 'tde-zec', visible: true },
+		roads:      { id: 'discovery-roads-layer',                    label: "Routes d'accès aux ressources",       dot: 'road',       visible: true },
 	};
 
 	function toggleLayer(key: string) {
 		const layer = layers[key];
 		layer.visible = !layer.visible;
 		layers = { ...layers, [key]: layer };
-		if (map) map.setLayoutProperty(layer.id, 'visibility', layer.visible ? 'visible' : 'none');
+		if (!map) return;
+		const ids = Array.isArray(layer.id) ? layer.id : [layer.id];
+		for (const id of ids) {
+			if (map.getLayer(id)) {
+				map.setLayoutProperty(id, 'visibility', layer.visible ? 'visible' : 'none');
+			}
+		}
 	}
 
 	// ── Spot import ──────────────────────────────────────────────────────────
@@ -193,7 +202,9 @@
 					properties: { zone: row.NOM_ZONE, vocation: row.VOCATION },
 				}));
 
-				if (map && map.isStyleLoaded()) {
+				// `map.isStyleLoaded()` returns false while WMS tiles are still loading
+				// (known MapLibre quirk) — gating data layers on it would silently skip them.
+				if (map) {
 					if (map.getSource('tde-bg')) map.removeSource('tde-bg');
 					map.addSource('tde-bg', { type: 'geojson', data: { type: 'FeatureCollection', features: bgFeatures } });
 					map.addLayer({ id: 'tde-bg-fill',    type: 'fill', source: 'tde-bg', paint: { 'fill-color': '#00ffff', 'fill-opacity': 0.05 } });
@@ -397,6 +408,8 @@
 	.dot.pourvoirie { background: #8a9080; }
 	.dot.stf        { background: #22c55e; opacity: 0.7; }
 	.dot.road       { background: #facc15; }
+	.dot.tde-bg     { background: #00ffff; opacity: 0.55; }
+	.dot.tde-zec    { background: linear-gradient(90deg, #4ecca3 33%, #f97316 33% 66%, #a855f7 66%); }
 	.dot.spot-camping    { background: #4ade80; }
 	.dot.spot-trail      { background: #fb923c; }
 	.dot.spot-service    { background: #fbbf24; }
