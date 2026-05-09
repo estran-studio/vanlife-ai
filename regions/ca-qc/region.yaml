@@ -21,6 +21,23 @@ camping_rules:
   legal_basis: "Loi sur les terres du domaine de l'État (LRQ T-8.1)"
   rules_url: "https://www.environnement.gouv.qc.ca/territoire/programme-acces-territoire.htm"
 
+# Per-step pipeline tuning. Loader applies sensible defaults if a step or
+# field is missing — see vanlife_pipeline.region.PIPELINE_DEFAULTS.
+# Tune these per-region: dense urban areas may want lower simplify_tolerance_m,
+# very large continental regions may want higher buffer_m, etc.
+pipeline:
+  refine_lands:
+    simplify_tolerance_m: 50
+    coord_decimals: 4
+  paid_zones:
+    # Output is meant for a visual exclusion overlay — aggressive simplify is fine.
+    simplify_tolerance_m: 100
+    coord_decimals: 4
+  road_zones:
+    buffer_m: 1000             # half-width of corridor around resource roads
+    simplify_tolerance_m: 50
+    coord_decimals: 4
+
 attribution:
   fr: "Données: MERN Québec, MFFP Québec, MTQ"
   en: "Data: MERN Québec, MFFP Québec, MTQ"

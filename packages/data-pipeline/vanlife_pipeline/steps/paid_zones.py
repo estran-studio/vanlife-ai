@@ -21,11 +21,8 @@ from shapely.validation import make_valid
 
 from ..region import Region
 
-SIMPLIFY_M = 100
-COORD_DECIMALS = 4
 
-
-def _round_coords(obj, decimals=COORD_DECIMALS):
+def _round_coords(obj, decimals: int):
     if isinstance(obj, list):
         return [_round_coords(v, decimals) for v in obj]
     if isinstance(obj, float):
@@ -33,11 +30,11 @@ def _round_coords(obj, decimals=COORD_DECIMALS):
     return obj
 
 
-def _emit_feature(geom, props):
+def _emit_feature(geom, props, coord_decimals: int):
     if geom is None or geom.is_empty:
         return None
     g = mapping(geom)
-    g["coordinates"] = _round_coords(g.get("coordinates"))
+    g["coordinates"] = _round_coords(g.get("coordinates"), coord_decimals)
     return {"type": "Feature", "geometry": g, "properties": props}
 
 
@@ -51,6 +48,10 @@ def run(region: Region) -> None:
 
     name_col = public_src.columns.get("name", "NOM_ZONE")
 
+    cfg = region.step_config("paid_zones")
+    simplify_m = cfg["simplify_tolerance_m"]
+    coord_decimals = cfg["coord_decimals"]
+
     # Reproject everything to a metric CRS for simplify, then back to WGS84.
     metric_crs = region.roads_crs  # any local metric CRS works
     to_metric = pyproj.Transformer.from_crs("EPSG:4326", metric_crs, always_xy=True).transform
@@ -59,7 +60,7 @@ def run(region: Region) -> None:
     def simplify(geom):
         if geom is None or geom.is_empty:
             return None
-        m = transform(to_metric, geom).simplify(SIMPLIFY_M, preserve_topology=True)
+        m = transform(to_metric, geom).simplify(simplify_m, preserve_topology=True)
         if m.is_empty:
             return None
         return transform(to_wgs, m)
@@ -92,6 +93,7 @@ def run(region: Region) -> None:
                 "source": "public_lands",
                 "designation": paid_value_to_label.get(row[name_col], row[name_col]),
             },
+            coord_decimals,
         )
         if f:
             feats.append(f)
@@ -132,6 +134,7 @@ def run(region: Region) -> None:
                         "source": "protected_areas",
                         "designation": allowed.get(row[desig_col], row[desig_col]),
                     },
+                    coord_decimals,
                 )
                 if f:
                     feats.append(f)

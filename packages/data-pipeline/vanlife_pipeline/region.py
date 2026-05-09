@@ -5,12 +5,38 @@ juggle YAML structure or fall back to defaults inline.
 """
 from __future__ import annotations
 
+import copy
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
+
+
+# Sensible defaults applied per pipeline step when a region's region.yaml
+# omits the field. Each step is expected to read from `region.step_config(name)`
+# rather than hardcoding any of these values, so future regions can override
+# without touching pipeline code.
+PIPELINE_DEFAULTS: Dict[str, Dict[str, Any]] = {
+    "refine_lands": {
+        "simplify_tolerance_m": 50,
+        "coord_decimals": 4,
+    },
+    "paid_zones": {
+        "simplify_tolerance_m": 100,
+        "coord_decimals": 4,
+    },
+    "road_zones": {
+        "buffer_m": 1000,
+        "simplify_tolerance_m": 50,
+        "coord_decimals": 4,
+    },
+    "discovery_zones": {},
+    "candidates": {},
+    "osm_spots": {},
+    "download": {},
+}
 
 
 # Repo root inferred from this file's location: <repo>/packages/data-pipeline/vanlife_pipeline/region.py
@@ -99,6 +125,7 @@ class Region:
     taxonomy: Taxonomy
     osm_bbox: Optional[List[float]]
     camping_rules: Dict[str, Any]
+    pipeline: Dict[str, Dict[str, Any]]
     raw_dir: Path
     output_dir: Path
     web_data_dir: Path
@@ -118,6 +145,14 @@ class Region:
     @property
     def admin_crs(self) -> str:
         return self.crs.get("source_admin", "EPSG:4326")
+
+    def step_config(self, step_name: str) -> Dict[str, Any]:
+        """Return merged {defaults, region overrides} for a pipeline step.
+        Steps should read every tuning knob from this dict rather than
+        hardcoding constants."""
+        merged = copy.deepcopy(PIPELINE_DEFAULTS.get(step_name, {}))
+        merged.update(self.pipeline.get(step_name, {}) or {})
+        return merged
 
 
 def load_region(region_id: str) -> Region:
@@ -153,6 +188,7 @@ def load_region(region_id: str) -> Region:
         taxonomy=Taxonomy.from_yaml(taxonomy_yaml),
         osm_bbox=sources_yaml.get("osm", {}).get("bbox"),
         camping_rules=region_yaml.get("camping_rules", {}) or {},
+        pipeline=region_yaml.get("pipeline", {}) or {},
         raw_dir=REPO_ROOT / "packages" / "data-pipeline" / "raw" / region_yaml["id"],
         output_dir=REPO_ROOT / "packages" / "data-pipeline" / "output" / region_yaml["id"],
         web_data_dir=REPO_ROOT / "apps" / "web" / "static" / "data" / region_yaml["id"],

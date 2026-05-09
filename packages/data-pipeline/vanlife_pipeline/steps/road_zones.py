@@ -17,11 +17,8 @@ from shapely.ops import transform, unary_union
 
 from ..region import Region
 
-BUFFER_M = 1000
-SIMPLIFY_M = 50
 
-
-def _round_coords(obj, decimals=4):
+def _round_coords(obj, decimals: int):
     if isinstance(obj, list):
         return [_round_coords(v, decimals) for v in obj]
     if isinstance(obj, float):
@@ -29,9 +26,9 @@ def _round_coords(obj, decimals=4):
     return obj
 
 
-def _write_geojson_feature(geom, label, path):
+def _write_geojson_feature(geom, label, path, coord_decimals: int):
     geom_dict = dict(mapping(geom))
-    geom_dict["coordinates"] = _round_coords(geom_dict.get("coordinates"))
+    geom_dict["coordinates"] = _round_coords(geom_dict.get("coordinates"), coord_decimals)
     out = json.dumps(
         {"type": "Feature", "properties": {"label": label}, "geometry": geom_dict},
         separators=(",", ":"),
@@ -62,6 +59,11 @@ def run(region: Region) -> None:
     paid_name_values = region.taxonomy.public_lands_paid_values()
     public_name_col = public_src.columns.get("name", "NOM_ZONE")
 
+    cfg = region.step_config("road_zones")
+    buffer_m = cfg["buffer_m"]
+    simplify_m = cfg["simplify_tolerance_m"]
+    coord_decimals = cfg["coord_decimals"]
+
     to_metric = pyproj.Transformer.from_crs("EPSG:4326", region.roads_crs, always_xy=True).transform
     to_wgs = pyproj.Transformer.from_crs(region.roads_crs, "EPSG:4326", always_xy=True).transform
 
@@ -78,10 +80,10 @@ def run(region: Region) -> None:
             errors += 1
     print(f"    {len(lines)} centrelines loaded ({errors} errors)")
 
-    print("  Unioning + buffering ...")
+    print(f"  Unioning + buffering ({buffer_m} m) ...")
     network = unary_union(lines)
     t0 = time.time()
-    corridor = network.buffer(BUFFER_M)
+    corridor = network.buffer(buffer_m)
     print(f"    buffered in {time.time() - t0:.1f}s")
 
     print("  Loading paid PATP zones for split ...")
@@ -107,8 +109,8 @@ def run(region: Region) -> None:
     print("  Writing GeoJSON outputs ...")
     free_path = str(region.web_data_dir / "road_zones_free.geojson")
     paid_path = str(region.web_data_dir / "road_zones_paid.geojson")
-    free_simple = transform(to_wgs, free_corridor.simplify(SIMPLIFY_M, preserve_topology=True))
-    _write_geojson_feature(free_simple, "free", free_path)
+    free_simple = transform(to_wgs, free_corridor.simplify(simplify_m, preserve_topology=True))
+    _write_geojson_feature(free_simple, "free", free_path, coord_decimals)
     if paid_corridor is not None:
-        paid_simple = transform(to_wgs, paid_corridor.simplify(SIMPLIFY_M, preserve_topology=True))
-        _write_geojson_feature(paid_simple, "paid", paid_path)
+        paid_simple = transform(to_wgs, paid_corridor.simplify(simplify_m, preserve_topology=True))
+        _write_geojson_feature(paid_simple, "paid", paid_path, coord_decimals)

@@ -27,12 +27,8 @@ from shapely.validation import make_valid
 
 from ..region import Region
 
-# Metric simplification tolerance + coord rounding precision.
-SIMPLIFY_M = 50
-COORD_DECIMALS = 4
 
-
-def _round_coords(obj, decimals=COORD_DECIMALS):
+def _round_coords(obj, decimals: int):
     if isinstance(obj, list):
         return [_round_coords(v, decimals) for v in obj]
     if isinstance(obj, float):
@@ -99,13 +95,17 @@ def run(region: Region) -> None:
     ).fetchall()
     print(f"    {len(tde_rows)} candidate features")
 
+    cfg = region.step_config("refine_lands")
+    simplify_m = cfg["simplify_tolerance_m"]
+    coord_decimals = cfg["coord_decimals"]
+
     # Transformers between WGS84 (the geometry_json CRS) and the region's
     # metric CRS — simplification is meaningful in metres, not degrees.
     metric_crs = region.lands_crs or "EPSG:32198"
     to_metric = pyproj.Transformer.from_crs("EPSG:4326", metric_crs, always_xy=True).transform
     to_wgs = pyproj.Transformer.from_crs(metric_crs, "EPSG:4326", always_xy=True).transform
 
-    print(f"  Subtracting urban polygons + simplifying ({SIMPLIFY_M} m) ...")
+    print(f"  Subtracting urban polygons + simplifying ({simplify_m} m, {coord_decimals} decimals) ...")
     names, vocations, geom_jsons = [], [], []
     skipped = 0
     for i, (nom, vocation, _reg, geom_json) in enumerate(tde_rows):
@@ -118,13 +118,13 @@ def run(region: Region) -> None:
                 skipped += 1
                 continue
             # simplify in metric, then back to WGS84 for storage
-            metric = transform(to_metric, diff).simplify(SIMPLIFY_M, preserve_topology=True)
+            metric = transform(to_metric, diff).simplify(simplify_m, preserve_topology=True)
             if metric.is_empty:
                 skipped += 1
                 continue
             wgs = transform(to_wgs, metric)
             geom_dict = mapping(wgs)
-            geom_dict["coordinates"] = _round_coords(geom_dict.get("coordinates"))
+            geom_dict["coordinates"] = _round_coords(geom_dict.get("coordinates"), coord_decimals)
             names.append(nom)
             vocations.append(vocation)
             geom_jsons.append(json.dumps(geom_dict, separators=(",", ":")))
