@@ -19,6 +19,9 @@
 
   "loading_duckdb": "Chargement de DuckDB...",
   "loading_data": "Chargement des données...",
+  "loading_lands": "Téléchargement des terres publiques",
+  "loading_roads": "Téléchargement des routes",
+  "loading_paid_overlay": "Téléchargement des zones payantes",
   "extracting_geometries": "Extraction des géométries...",
   "data_loaded": "🟢 Données chargées",
 

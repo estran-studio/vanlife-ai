@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
-	import { getDuckDB, loadParquet } from '$lib/duckdb/client';
+	import { getDuckDB, loadParquet, fetchWithProgress } from '$lib/duckdb/client';
 	import { tStore, currentLang } from '$lib/regions/i18n';
 	import LangSwitcher from '$lib/components/LangSwitcher.svelte';
 
@@ -24,6 +24,23 @@
 	let map: maplibregl.Map;
 	let loading = true;
 	let status = 'Initialisation...';
+	// Progress for the current sub-step (download bytes). null = no bar shown.
+	let progress: { loaded: number; total: number } | null = null;
+
+	function fmtMB(bytes: number) {
+		return (bytes / 1024 / 1024).toFixed(1);
+	}
+	function makeProgressFor(label: string) {
+		return (loaded: number, total: number) => {
+			progress = { loaded, total };
+			if (total > 0) {
+				const pct = Math.round((loaded / total) * 100);
+				status = `${label} · ${pct}% (${fmtMB(loaded)} / ${fmtMB(total)} MB)`;
+			} else {
+				status = `${label} · ${fmtMB(loaded)} MB`;
+			}
+		};
+	}
 	let fileInput: HTMLInputElement;
 	let spotsLoaded = false;
 	let spotCount = 0;
@@ -271,8 +288,15 @@
 			// Find tde + roads sources from layers config (source.path is region-relative).
 			const tdeLayer = (layersConfig?.data_layers ?? []).find((l: any) => l.source?.duck_table === 'tde');
 			const roadLayer = (layersConfig?.data_layers ?? []).find((l: any) => l.source?.duck_table === 'roads');
-			if (tdeLayer) await loadParquet(`${dataPath}/${tdeLayer.source.path}`, 'tde');
-			if (roadLayer) await loadParquet(`${dataPath}/${roadLayer.source.path}`, 'roads');
+			if (tdeLayer) {
+				await loadParquet(`${dataPath}/${tdeLayer.source.path}`, 'tde',
+					makeProgressFor(t('loading_lands')));
+			}
+			if (roadLayer) {
+				await loadParquet(`${dataPath}/${roadLayer.source.path}`, 'roads',
+					makeProgressFor(t('loading_roads')));
+			}
+			progress = null;
 
 			status = t('extracting_geometries');
 			const conn = await db.connect();
@@ -323,19 +347,23 @@
 					// Qc/Canada + réserves écologiques/biodiversité/aquatiques + refuges fauniques).
 					try {
 						const paidPath = layersConfig?.exclusion_overlay?.source ?? 'paid_zones.geojson';
-						const paidResp = await fetch(`${dataPath}/${paidPath}`);
-						if (paidResp.ok) {
-							const paidGeojson = await paidResp.json();
-							if (map.getSource('paid-zones')) map.removeSource('paid-zones');
-							map.addSource('paid-zones', { type: 'geojson', data: paidGeojson });
-							map.addLayer({ id: 'exclusion-fill', type: 'fill', source: 'paid-zones',
-								paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.30 },
-								layout: { visibility: 'none' } });
-							map.addLayer({ id: 'exclusion-outline', type: 'line', source: 'paid-zones',
-								paint: { 'line-color': '#dc2626', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
-								layout: { visibility: 'none' } });
-						}
+						status = t('loading_paid_overlay');
+						const paidBytes = await fetchWithProgress(
+							`${dataPath}/${paidPath}`,
+							makeProgressFor(t('loading_paid_overlay'))
+						);
+						progress = null;
+						const paidGeojson = JSON.parse(new TextDecoder().decode(paidBytes));
+						if (map.getSource('paid-zones')) map.removeSource('paid-zones');
+						map.addSource('paid-zones', { type: 'geojson', data: paidGeojson });
+						map.addLayer({ id: 'exclusion-fill', type: 'fill', source: 'paid-zones',
+							paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.30 },
+							layout: { visibility: 'none' } });
+						map.addLayer({ id: 'exclusion-outline', type: 'line', source: 'paid-zones',
+							paint: { 'line-color': '#dc2626', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
+							layout: { visibility: 'none' } });
 					} catch (e) {
+						progress = null;
 						console.warn('paid_zones.geojson unavailable — exclusion mode disabled', e);
 					}
 
@@ -470,7 +498,16 @@
 		{#if loading}
 			<div class="loader">
 				<div class="spinner"></div>
-				<p>{status}</p>
+				<p class="loader-status">{status}</p>
+				{#if progress}
+					<div class="progress-bar">
+						<div
+							class="progress-fill"
+							class:indeterminate={!progress.total}
+							style:width={progress.total ? `${(progress.loaded / progress.total) * 100}%` : '40%'}
+						></div>
+					</div>
+				{/if}
 			</div>
 		{:else}
 			<div class="stats">
@@ -579,8 +616,25 @@
 
 	.badge { background: #ff5500; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; text-transform: uppercase; }
 
-	.loader { display: flex; flex-direction: column; align-items: center; padding: 20px 0; }
-	.spinner { width: 30px; height: 30px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #ff5500; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 10px; }
+	.loader { display: flex; flex-direction: column; align-items: center; padding: 20px 0; gap: 10px; width: 100%; }
+	.spinner { width: 30px; height: 30px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #ff5500; border-radius: 50%; animation: spin 1s linear infinite; }
+	.loader-status { margin: 0; font-size: 0.78rem; text-align: center; line-height: 1.4; color: #d4d4d4; word-break: break-word; }
+	.progress-bar {
+		width: 100%; height: 6px;
+		background: rgba(255,255,255,0.08);
+		border-radius: 3px; overflow: hidden;
+	}
+	.progress-fill {
+		height: 100%;
+		background: linear-gradient(90deg, #ff5500 0%, #ff7733 100%);
+		transition: width 0.15s linear;
+		border-radius: 3px;
+	}
+	.progress-fill.indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
+	@keyframes indeterminate {
+		0%   { margin-left: -40%; }
+		100% { margin-left: 100%; }
+	}
 	@keyframes spin { to { transform: rotate(360deg); } }
 
 	.stats { font-size: 0.85rem; }

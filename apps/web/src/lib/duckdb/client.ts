@@ -33,14 +33,52 @@ export async function getDuckDB() {
 	return db;
 }
 
-export async function loadParquet(url: string, tableName: string) {
+export type ProgressCb = (loaded: number, total: number) => void;
+
+/** Fetch a binary file while reporting bytes-loaded to a callback.
+ *  `total` is 0 if the server omits Content-Length. */
+export async function fetchWithProgress(url: string, onProgress?: ProgressCb): Promise<Uint8Array> {
+	const resp = await fetch(url);
+	if (!resp.ok) throw new Error(`${url} → HTTP ${resp.status}`);
+	const total = Number(resp.headers.get('content-length') ?? 0);
+	if (!resp.body) {
+		const buf = new Uint8Array(await resp.arrayBuffer());
+		onProgress?.(buf.byteLength, buf.byteLength);
+		return buf;
+	}
+	const reader = resp.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let loaded = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		if (value) {
+			chunks.push(value);
+			loaded += value.byteLength;
+			onProgress?.(loaded, total);
+		}
+	}
+	const out = new Uint8Array(loaded);
+	let offset = 0;
+	for (const c of chunks) {
+		out.set(c, offset);
+		offset += c.byteLength;
+	}
+	return out;
+}
+
+/** Download a parquet with progress reporting, then register it as a buffer
+ *  so DuckDB reads from memory (no second HTTP roundtrip). */
+export async function loadParquet(url: string, tableName: string, onProgress?: ProgressCb) {
 	const duck = await getDuckDB();
+	const buffer = await fetchWithProgress(url, onProgress);
+	const fileName = tableName + '.parquet';
+	await duck.registerFileBuffer(fileName, buffer);
 	const conn = await duck.connect();
-	
-	// Utilisation de registerFileURL pour charger le fichier parquet distant
-	await duck.registerFileURL(tableName + '.parquet', url, duckdb.DuckDBDataProtocol.HTTP, false);
-	await conn.query(`CREATE OR REPLACE VIEW ${tableName} AS SELECT * FROM read_parquet('${tableName}.parquet')`);
-	
-	await conn.close();
+	try {
+		await conn.query(`CREATE OR REPLACE VIEW ${tableName} AS SELECT * FROM read_parquet('${fileName}')`);
+	} finally {
+		await conn.close();
+	}
 }
 
