@@ -1,0 +1,16 @@
+{
+  "name": "vanlife-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first Quebec wild-camping discovery (SvelteKit + DuckDB-Wasm + Rust/WASM)",
+  "workspaces": [
+    "apps/*",
+    "packages/browser-extension"
+  ],
+  "scripts": {
+    "web:dev": "npm run dev --workspace=vanlife-web",
+    "web:build": "npm run build --workspace=vanlife-web",
+    "web:check": "npm run check --workspace=vanlife-web",
+    "ext:test": "npm test --workspace=vanlife-ai-browser-extension"
+  }
+}

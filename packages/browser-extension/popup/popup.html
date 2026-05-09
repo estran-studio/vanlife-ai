@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>VanLife AI Exporter</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <span class="logo">⛺</span>
+    <h1>VanLife AI Exporter</h1>
+    <span class="status-dot" id="status-dot" title="Listening"></span>
+  </header>
+
+  <main>
+    <div class="total-row">
+      <div class="total-block">
+        <span class="total-num" id="total-count">0</span>
+        <span class="total-label">spots captured</span>
+      </div>
+      <div class="source-breakdown">
+        <div class="source-chip" id="chip-alltrails">
+          <span class="source-icon">🥾</span>
+          <span class="source-name">AllTrails</span>
+          <span class="source-count" id="count-alltrails">0</span>
+        </div>
+        <div class="source-chip" id="chip-ioverlander">
+          <span class="source-icon">🏕</span>
+          <span class="source-name">iOverlander</span>
+          <span class="source-count" id="count-ioverlander">0</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="instructions" id="instructions">
+      <p>Browse the map on <strong>iOverlander</strong> or <strong>AllTrails</strong> and spots are captured automatically.</p>
+    </div>
+
+    <div class="last-captured" id="last-captured" style="display:none">
+      <span class="pulse"></span>
+      <span id="last-name">–</span>
+    </div>
+
+    <div class="actions">
+      <button id="btn-export" class="btn primary" disabled>Export JSON</button>
+      <button id="btn-clear" class="btn danger" disabled>Clear all</button>
+    </div>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>
