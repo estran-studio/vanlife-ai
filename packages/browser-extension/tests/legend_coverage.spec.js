@@ -10,7 +10,7 @@
 
 const { test, expect, chromium } = require('@playwright/test');
 
-const APP_URL = 'http://localhost:5173';
+const APP_URL = 'http://localhost:5173/ca-qc';
 
 test.describe.configure({ timeout: 180_000 });
 test.describe('Legend coverage', () => {

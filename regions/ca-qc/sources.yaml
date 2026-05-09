@@ -1,0 +1,50 @@
+# Public-data downloads needed by the pipeline for this region.
+# Each entry is consumed by vanlife_pipeline.steps.download.
+sources:
+  public_lands:
+    url: https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Theme/Local/PATP/SHP/PATP_Affectation.zip
+    archive: tde
+    shapefile: Affectation_s.shp
+    encoding: cp850
+    crs: "EPSG:32198"
+    columns:
+      name: NOM_ZONE
+      vocation: VOCATION
+      region_admin: NO_REG_ADM
+
+  roads:
+    url: https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/ESRI(SHP)/AQreseau_SHP.zip
+    archive: roads
+    shapefile: AQ_ROUTES.shp
+    encoding: utf-8
+    crs: "EPSG:3798"
+    columns:
+      class: ClsRte
+      characteristic: CaractRte
+      name: NomRte
+      id: IdRte
+    resource_road_filter: "Accès aux ressources"
+
+  admin_boundaries:
+    url: https://diffusion.mern.gouv.qc.ca/diffusion/RGQ/Vectoriel/Theme/Local/SDA_20k/SHP/SDA.shp.zip
+    archive: sda
+    shapefile: munic_s.shp
+    encoding: cp850
+    crs: "EPSG:4269"
+    columns:
+      type: MUS_DE_IND
+    municipal_filter: "Municipalité"
+
+  protected_areas:
+    url: https://stqc380donopppdtce01.blob.core.windows.net/donnees-ouvertes/Registre_aires_protegees/registre_aires_prot.zip
+    archive: aires_protegees
+    shapefile: registre_aires_prot/AP_REG_S.shp
+    encoding: utf-8
+    crs: "EPSG:32198"
+    columns:
+      designation: DESIG_GR
+      name: TOPONYME
+
+# OSM overpass: not a download per se but the pipeline uses these bounds.
+osm:
+  bbox: [44.9, -79.8, 62.6, -57.1]   # south, west, north, east  (Overpass order)

@@ -1,0 +1,26 @@
+id: ca-qc
+name:
+  fr: Québec
+  en: Quebec
+country: CA
+# West, South, East, North in EPSG:4326
+bbox: [-79.8, 44.9, -57.1, 62.6]
+center: [-73.5673, 46.5]
+default_zoom: 7
+default_lang: fr
+
+crs:
+  source_lands: "EPSG:32198"   # PATP shapefile native CRS (Lambert conique conforme du Québec)
+  source_roads: "EPSG:3798"    # MTQ AQréseau native CRS (NAD83/CSRS MTM zone 8, metric)
+  source_admin: "EPSG:4269"    # SDA municipalités native CRS (NAD83 geographic)
+  display: "EPSG:4326"          # what the web app expects (WGS84)
+
+camping_rules:
+  # Limit on continuous wild camping at the same site, per provincial law.
+  free_max_days: 7
+  legal_basis: "Loi sur les terres du domaine de l'État (LRQ T-8.1)"
+  rules_url: "https://www.environnement.gouv.qc.ca/territoire/programme-acces-territoire.htm"
+
+attribution:
+  fr: "Données: MERN Québec, MFFP Québec, MTQ"
+  en: "Data: MERN Québec, MFFP Québec, MTQ"

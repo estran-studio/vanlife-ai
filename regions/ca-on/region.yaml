@@ -1,0 +1,13 @@
+id: ca-on
+name:
+  fr: Ontario
+  en: Ontario
+country: CA
+bbox: [-95.2, 41.7, -74.3, 56.9]
+center: [-85.0, 49.0]
+default_zoom: 5
+default_lang: en
+
+# No CRS / sources / taxonomy / layers / labels yet — region is in `planned`
+# state per regions/registry.yaml. Once data is integrated, mirror the
+# regions/ca-qc/ structure and flip status to "partial" then "ready".

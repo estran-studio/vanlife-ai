@@ -1,0 +1,10 @@
+id: us-mt
+name:
+  fr: Montana
+  en: Montana
+country: US
+bbox: [-116.05, 44.36, -104.04, 49.00]
+center: [-110.0, 47.0]
+default_zoom: 6
+default_lang: en
+# planned — see regions/ca-qc/ for the full template once data is integrated.

@@ -1,0 +1,35 @@
+# Single source of truth for which regions exist and where they sit on the
+# integration spectrum. Statuses:
+#   ready    — pipeline runs, web app shows it, real data shipped
+#   partial  — config exists, some data layers missing or experimental
+#   planned  — stub region.yaml only, no data yet
+#
+# A small build step (scripts/build_registry.py) generates:
+#   apps/web/static/regions.json — the machine-readable mirror loaded by the web app
+#   regions/STATUS.md — the human-readable summary at a glance
+regions:
+  - id: ca-qc
+    name: { fr: "Québec", en: "Quebec" }
+    country: CA
+    status: ready
+    data_path: /data/ca-qc
+
+  - id: ca-on
+    name: { fr: "Ontario", en: "Ontario" }
+    country: CA
+    status: planned
+
+  - id: ca-bc
+    name: { fr: "Colombie-Britannique", en: "British Columbia" }
+    country: CA
+    status: planned
+
+  - id: us-mt
+    name: { fr: "Montana", en: "Montana" }
+    country: US
+    status: planned
+
+  - id: us-co
+    name: { fr: "Colorado", en: "Colorado" }
+    country: US
+    status: planned

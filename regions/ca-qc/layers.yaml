@@ -1,0 +1,114 @@
+# Map layer configuration consumed by apps/web/src/lib/regions/map-config.ts.
+
+basemap:
+  type: maplibre-style
+  url: https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json
+
+# Government raster overlays served via WMS GetMap requests. Order is z-order
+# from bottom to top; first WMS draws first.
+wms:
+  - id: stf-wms
+    label_key: stf_public_forest
+    category: free
+    dot: stf
+    endpoint: https://servicescarto.mffp.gouv.qc.ca/pes/services/Forets/STF_WMS/MapServer/WMSServer
+    layers:
+      - "Forêt publique provinciale 1/1 000 000"
+      - "Forêt publique provinciale 1/20 000"
+    attribution: "© MFFP Québec – STF"
+    opacity: 0.55
+
+  - id: zec-wms
+    label_key: zec
+    category: paid
+    dot: zec
+    endpoint: https://geoegl.msp.gouv.qc.ca/apis/wss/complet.fcgi
+    layers: ["WMS_MERN_ZEC"]
+    attribution: "© MERN Québec"
+    opacity: 0.8
+    minzoom: 7
+
+  - id: reserve-wms
+    label_key: wildlife_reserve
+    category: paid
+    dot: reserve
+    endpoint: https://geoegl.msp.gouv.qc.ca/apis/wss/complet.fcgi
+    layers: ["WMS_MERN_RESERVE_FAUNIQUE"]
+    attribution: "© MERN Québec"
+    opacity: 0.8
+    minzoom: 7
+
+  - id: pourvoirie-wms
+    label_key: outfitter_exclusive
+    category: paid
+    dot: pourvoirie
+    endpoint: https://geoegl.msp.gouv.qc.ca/apis/wss/complet.fcgi
+    layers: ["WMS_MERN_POURVOIRIE"]
+    attribution: "© MERN Québec"
+    opacity: 0.8
+    minzoom: 7
+
+  - id: parc-qc-wms
+    label_key: national_park_provincial
+    category: paid
+    dot: parc-qc
+    endpoint: https://geoegl.msp.gouv.qc.ca/apis/wss/complet.fcgi
+    layers: ["WMS_MERN_PARC_NATIONAL_QUEBEC"]
+    attribution: "© MERN Québec"
+    opacity: 0.8
+    minzoom: 7
+
+  - id: parc-ca-wms
+    label_key: national_park_federal
+    category: paid
+    dot: parc-ca
+    endpoint: https://geoegl.msp.gouv.qc.ca/apis/wss/complet.fcgi
+    layers: ["WMS_MERN_PARC_NATIONAL_CANADA"]
+    attribution: "© MERN Québec"
+    opacity: 0.8
+    minzoom: 7
+
+# Vector data layers loaded via DuckDB-Wasm or fetch.
+data_layers:
+  - id: tde-bg
+    label_key: public_lands_patp
+    category: free
+    dot: tde-bg
+    source:
+      kind: parquet
+      path: quebec_tde_refined.parquet
+      duck_table: tde
+      filter: "background"   # not in named-zone list (see taxonomy.public_lands.paid_categories)
+    style:
+      paint: { fill: "#00ffff", fill_opacity: 0.05, line: "#00ffff", line_width: 0.5, line_opacity: 0.25 }
+
+  - id: tde-zec
+    label_key: named_zones_patp_cumulative
+    category: paid
+    dot: tde-zec
+    source:
+      kind: parquet
+      path: quebec_tde_refined.parquet
+      duck_table: tde
+      filter: "named"        # rows whose NOM_ZONE matches a paid_categories value
+    style:
+      # Color comes from taxonomy.public_lands.paid_categories[].color via runtime expression.
+      paint: { fill_match: zone, fill_opacity: 0.45, line_match: zone, line_width: 2, line_opacity: 1 }
+
+  - id: discovery-roads-layer
+    label_key: resource_access_roads
+    category: free
+    dot: road
+    source:
+      kind: parquet
+      path: discovery_zones.parquet
+      duck_table: roads
+    style:
+      paint: { line: "#facc15", line_width: 1, line_opacity: 0.7 }
+      minzoom: 8
+
+# Single GeoJSON file used by the "Mode focus libres" exclusion overlay.
+exclusion_overlay:
+  source: paid_zones.geojson
+  fill: { color: "#dc2626", opacity: 0.30 }
+  outline: { color: "#dc2626", width: 1.5, opacity: 0.85, dasharray: [3, 2] }

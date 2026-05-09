@@ -1,0 +1,10 @@
+id: us-co
+name:
+  fr: Colorado
+  en: Colorado
+country: US
+bbox: [-109.06, 36.99, -102.04, 41.00]
+center: [-105.5, 39.0]
+default_zoom: 7
+default_lang: en
+# planned — see regions/ca-qc/ for the full template once data is integrated.

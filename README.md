@@ -1,19 +1,67 @@
 # VanLife Discovery AI
 
-A local-first, privacy-focused geographical processing layer for discovering off-grid camping spots.
+A local-first, privacy-focused geographical processing layer for discovering off-grid camping spots, region by region.
+
+## Multi-region
+
+The app is designed to grow to cover North America and eventually the world. Every region is a self-contained unit of config + data + downloads under `regions/<id>/`. The current integration status:
+
+| ID | Region | Status |
+|---|---|---|
+| `ca-qc` | Québec | ✅ ready |
+| `ca-on`, `ca-bc`, `us-mt`, `us-co` | Ontario, BC, Montana, Colorado | ⏳ planned |
+
+See [`regions/STATUS.md`](regions/STATUS.md) (auto-generated) for the full list, and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how to add a new region.
 
 ## Project Structure
-- `apps/web`: SvelteKit frontend with MapLibre.
-- `packages/core`: Rust-based orchestrator (compiled to WASM).
-- `packages/data-pipeline`: Scripts for converting government data (SHP/GeoJSON) to GeoParquet.
-- `packages/browser-extension`: Chrome/Brave extension that captures AllTrails and iOverlander data as the user browses. See [`CHROME_SCRAPER.md`](packages/browser-extension/CHROME_SCRAPER.md).
-- `docs/`: Technical documentation and research.
+
+```
+regions/                     ← per-region config (YAML/JSON), one self-contained unit each
+  registry.yaml              ← single source of truth for which regions exist
+  STATUS.md                  ← auto-generated human-readable status
+  ca-qc/                     ← Québec: region, sources, taxonomy, layers, labels.fr/en
+  ca-on/, ca-bc/, us-mt/, us-co/ ← stubs (region.yaml only, status: planned)
+packages/
+  data-pipeline/             ← Python pipeline (download → parquet → geojson outputs)
+    vanlife_pipeline/        ← installable package; CLI: `python -m vanlife_pipeline <step> --region <id>`
+    scripts/build_registry.py← regenerates apps/web/static/{regions.json,regions/<id>/*}
+    scripts/*.py             ← deprecated shims kept for backwards compat
+  browser-extension/         ← Chrome/Brave MV3 extension (region-neutral)
+  core/                      ← Rust/WASM orchestrator (planned)
+apps/
+  web/                       ← SvelteKit + MapLibre + DuckDB-Wasm
+    src/routes/
+      +page.svelte           ← region picker (world map, status dots)
+      [region]/+page.svelte  ← per-region map (config-driven)
+    src/lib/regions/         ← registry, i18n, map-config helpers
+    static/data/<id>/        ← per-region pipeline outputs (gitignored)
+docs/                        ← Technical docs, research notes
+```
 
 ## Getting Started
-(Detailed setup instructions for Rust/WASM and SvelteKit will be added as we implement the MVP).
+
+```bash
+# Install web dependencies
+npm install                        # workspace root: handles apps/web + browser-extension
+
+# Set up the data pipeline once
+python3 -m venv /tmp/vanlife_pipeline_env
+/tmp/vanlife_pipeline_env/bin/pip install -e packages/data-pipeline
+
+# Run the pipeline for Québec (downloads ~300MB, takes ~10–15 min)
+/tmp/vanlife_pipeline_env/bin/python -m vanlife_pipeline all --region ca-qc
+
+# Refresh the public registry mirrors so the web app sees what's available
+/tmp/vanlife_pipeline_env/bin/python packages/data-pipeline/scripts/build_registry.py
+
+# Boot the web app
+npm --prefix apps/web run dev      # http://localhost:5173/
+```
+
+Visit `/` for the region picker, `/ca-qc` for the Quebec map.
 
 ## Core Principles
-1. **Stateless**: No server-side storage for user data or spots.
+1. **Local-first**: every map renders client-side; no server-side storage of user data.
 2. **BYOK**: Bring Your Own Key for AI inference.
-3. **Geo-Efficient**: Spatial queries powered by DuckDB-Wasm and GeoParquet.
-
+3. **Geo-efficient**: spatial queries via DuckDB-Wasm + GeoParquet.
+4. **Region-as-config**: the legal categories, CRSs, sources, and labels for a region all live in `regions/<id>/*.yaml` — adding a new region means adding YAML + running the pipeline, not editing pipeline code.

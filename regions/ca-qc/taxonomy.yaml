@@ -1,0 +1,59 @@
+# Maps each region's legal categories to a standardized (free|paid|restricted)
+# classification. The pipeline reads this — no more hardcoded French strings
+# in Python. label_key resolves through labels.{lang}.json for display.
+
+public_lands:
+  # Polygons from the PATP TDE shapefile. The "free" category is the broad
+  # Crown-land available for wild camping; paid carve-outs are extracted by
+  # NOM_ZONE (each is a paid sub-zone overlaid on the public-lands fabric).
+  free_categories:
+    - source_field: VOCATION
+      values: ["Utilisation multiple", "Utilisation multiple modulée"]
+      label_key: public_lands_free
+  paid_categories:
+    - source_field: NOM_ZONE
+      values: ["Zone d'exploitation contrôlée", "Zec"]
+      label_key: zec
+      color: "#4ecca3"
+    - source_field: NOM_ZONE
+      values: ["Réserve faunique"]
+      label_key: wildlife_reserve
+      color: "#f97316"
+    - source_field: NOM_ZONE
+      values: ["Pourvoirie avec droits exclusifs"]
+      label_key: outfitter_exclusive
+      color: "#a855f7"
+
+protected_areas:
+  # Polygons from the Registre des aires protégées shapefile.
+  paid_categories:
+    - source_field: DESIG_GR
+      values: ["Parc national du Québec"]
+      label_key: national_park_provincial
+    - source_field: DESIG_GR
+      values: ["Parc national et réserve de parc national du Canada"]
+      label_key: national_park_federal
+    - source_field: DESIG_GR
+      values:
+        - "Réserve écologique"
+        - "Réserve aquatique"
+        - "Réserve de biodiversité"
+        - "Réserve de territoire aux fins d'aire protégée"
+        - "Réserve marine"
+        - "Réserve nationale de faune"
+      label_key: ecological_reserve
+    - source_field: DESIG_GR
+      values:
+        - "Refuge d'oiseaux migrateurs"
+        - "Refuge faunique"
+      label_key: wildlife_refuge
+    - source_field: DESIG_GR
+      values:
+        - "Parc marin du Saguenay - Saint-Laurent"
+        - "Parc de la Commission de la capitale nationale (Canada)"
+      label_key: marine_or_capital_park
+
+roads:
+  # MTQ AQréseau classification. The pipeline keeps lines whose `class` field
+  # starts with this prefix (resource-access roads, suitable for vehicle camping).
+  resource_access_prefix: "Accès aux ressources"

@@ -43,5 +43,51 @@ See [`packages/browser-extension/CHROME_SCRAPER.md`](packages/browser-extension/
 
 ## Local-First Persistence
 - **IndexedDB**: Used for caching MapLibre vector tiles and GeoParquet chunks.
-- **Local Storage**: Stores encrypted API keys and vehicle profiles.
+- **Local Storage**: Stores encrypted API keys, vehicle profiles, and the chosen UI language per region.
+
+## Multi-region architecture
+
+Every region is a self-contained unit under `regions/<id>/` (ISO-like ids: `ca-qc`, `us-mt`, etc.). The structure is:
+
+```
+regions/<id>/
+  region.yaml      — id, names, country, bbox, center, default_zoom, CRSs, default_lang, camping_rules
+  sources.yaml     — download URLs, archive names, shapefile paths, encoding, column mappings
+  taxonomy.yaml    — legal categories → standardized {free, paid} classification with stable label_keys
+  layers.yaml      — basemap + WMS endpoints + vector data layers + exclusion overlay
+  labels.fr.json   — UI strings (French)
+  labels.en.json   — UI strings (English)
+```
+
+Plus a single `regions/registry.yaml` that lists every region and its integration status (`ready`, `partial`, `planned`). A small build step (`packages/data-pipeline/scripts/build_registry.py`) generates the public mirrors consumed by the web app:
+
+```
+apps/web/static/regions.json          — registry (status table)
+apps/web/static/regions/<id>/*.json   — per-region region.json, layers.json, taxonomy.json, labels.{fr,en}.json
+apps/web/static/data/<id>/            — per-region pipeline outputs (parquets, GeoJSONs)
+```
+
+### Pipeline invocation
+
+```
+python -m vanlife_pipeline <step> --region <id>
+# steps: download | refine_lands | road_zones | paid_zones | discovery_zones | candidates | osm_spots | all
+```
+
+Each step is `vanlife_pipeline.steps.<step>.run(region: Region)` consuming the YAML; no Python code is region-specific.
+
+### How to add a new region
+
+1. Add an entry to `regions/registry.yaml` with `status: planned`.
+2. Create `regions/<id>/region.yaml` (id, name, bbox, center, zoom, lang).
+3. When you have the data:
+   - Fill `sources.yaml` (URLs, shapefile filenames, columns, encoding).
+   - Fill `taxonomy.yaml` mapping legal categories to `paid` / `free`. Reuse stable `label_key`s; only add new keys when the region introduces a category not already present (e.g. US-style "BLM land").
+   - Fill `layers.yaml` with the WMS endpoints + vector layer ids you want on the map.
+   - Add `labels.fr.json` and `labels.en.json` (or just one — fallback is FR).
+4. `python -m vanlife_pipeline all --region <id>` to build the data files.
+5. `python packages/data-pipeline/scripts/build_registry.py` to regenerate the public mirrors.
+6. Flip the registry status to `partial` (some layers ok) or `ready` (everything ok).
+
+The web app picks up the new region automatically on next page load — no Svelte code change required.
 

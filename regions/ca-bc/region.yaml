@@ -1,0 +1,10 @@
+id: ca-bc
+name:
+  fr: Colombie-Britannique
+  en: British Columbia
+country: CA
+bbox: [-139.1, 48.3, -114.0, 60.0]
+center: [-124.0, 54.0]
+default_zoom: 5
+default_lang: en
+# planned — see regions/ca-qc/ for the full template once data is integrated.

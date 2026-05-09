@@ -1,0 +1,47 @@
+{
+  "app_name": "VanLife Discovery AI",
+  "badge": "MVP v1",
+
+  "stf_public_forest": "Provincial public forest (STF)",
+  "public_lands_patp": "Public lands (PATP)",
+  "public_lands_free": "Multiple use",
+  "resource_access_roads": "Resource-access roads",
+
+  "zec": "ZEC (Controlled Harvesting Zone)",
+  "wildlife_reserve": "Wildlife reserve (SÉPAQ)",
+  "outfitter_exclusive": "Outfitter — exclusive rights",
+  "national_park_provincial": "National park of Quebec (SÉPAQ)",
+  "national_park_federal": "National park of Canada",
+  "ecological_reserve": "Ecological / aquatic / biodiversity reserve",
+  "wildlife_refuge": "Wildlife / migratory-bird refuge",
+  "marine_or_capital_park": "Marine / National Capital park",
+  "named_zones_patp_cumulative": "Named PATP zones (cumulative)",
+
+  "loading_duckdb": "Loading DuckDB...",
+  "loading_data": "Loading data...",
+  "extracting_geometries": "Extracting geometries...",
+  "data_loaded": "🟢 Data loaded",
+
+  "free_camping_header": "Free wild camping · max {free_max_days} days",
+  "paid_camping_header": "Paid or controlled",
+
+  "exclusion_toggle": "Highlight paid zones (red overlay)",
+  "exclusion_hint": "When on, every paid or controlled zone is highlighted in red — ZECs, wildlife reserves, outfitters, Qc + Canada national parks, ecological/biodiversity/aquatic reserves, wildlife refuges.",
+
+  "show_all": "show all",
+  "hide_all": "hide all",
+
+  "spots_imported": "📍 {count} spots imported",
+  "import_spots": "＋ Import spots (JSON)",
+  "reimport_spots": "↺ Re-import spots",
+  "spots_camping": "Campsites & bivouacs",
+  "spots_trail": "Trails (AllTrails)",
+  "spots_service": "Services (water, dump…)",
+  "spots_prohibited": "Camping prohibited",
+
+  "error": "Error: {message}",
+
+  "region_not_ready_title": "Region coming soon",
+  "region_not_ready_body": "The {name} region is planned but no data is integrated yet.",
+  "back_to_picker": "← Back to region picker"
+}

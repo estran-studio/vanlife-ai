@@ -1,0 +1,47 @@
+{
+  "app_name": "VanLife Discovery AI",
+  "badge": "MVP v1",
+
+  "stf_public_forest": "Forêt publique provinciale (STF)",
+  "public_lands_patp": "Terres publiques (PATP)",
+  "public_lands_free": "Utilisation multiple",
+  "resource_access_roads": "Routes d'accès aux ressources",
+
+  "zec": "ZEC (Zone d'exploitation contrôlée)",
+  "wildlife_reserve": "Réserve faunique (SÉPAQ)",
+  "outfitter_exclusive": "Pourvoirie à droits exclusifs",
+  "national_park_provincial": "Parc national du Québec (SÉPAQ)",
+  "national_park_federal": "Parc national du Canada",
+  "ecological_reserve": "Réserve écologique / aquatique / biodiversité",
+  "wildlife_refuge": "Refuge faunique / d'oiseaux migrateurs",
+  "marine_or_capital_park": "Parc marin / Capitale nationale",
+  "named_zones_patp_cumulative": "Zones nommées PATP (cumul)",
+
+  "loading_duckdb": "Chargement de DuckDB...",
+  "loading_data": "Chargement des données...",
+  "extracting_geometries": "Extraction des géométries...",
+  "data_loaded": "🟢 Données chargées",
+
+  "free_camping_header": "Camping autorisé · gratuit (max {free_max_days}j)",
+  "paid_camping_header": "Payant ou contrôlé",
+
+  "exclusion_toggle": "Marquer les zones payantes (overlay rouge)",
+  "exclusion_hint": "Quand activé, toutes les zones payantes ou contrôlées sont surlignées en rouge — ZEC, Réserves fauniques, Pourvoiries, parcs nationaux Qc + Canada, réserves écologiques/biodiversité/aquatiques, refuges fauniques.",
+
+  "show_all": "tout afficher",
+  "hide_all": "tout masquer",
+
+  "spots_imported": "📍 {count} lieux importés",
+  "import_spots": "＋ Importer les lieux (JSON)",
+  "reimport_spots": "↺ Réimporter les lieux",
+  "spots_camping": "Campings & bivouacs",
+  "spots_trail": "Sentiers (AllTrails)",
+  "spots_service": "Services (eau, dump…)",
+  "spots_prohibited": "Camping interdit",
+
+  "error": "Erreur : {message}",
+
+  "region_not_ready_title": "Région bientôt disponible",
+  "region_not_ready_body": "La région {name} est planifiée mais aucune donnée n'est encore intégrée.",
+  "back_to_picker": "← Retour au choix de région"
+}
