@@ -122,8 +122,42 @@ test.describe('Legend coverage', () => {
     // The assertion: nothing should still be visible (or only a basemap-style layer).
     // Vector data layers (tde-bg-fill, tde-zec-fill, etc.) and WMS layers should all be hidden.
     const dataLayerStillOn = stillVisible.filter((l) =>
-      /^(tde-|discovery-|stf-|zec-|reserve-|pourvoirie-|spots-|road-)/.test(l.id)
+      /^(tde-|discovery-|stf-|zec-|reserve-|pourvoirie-|parc-(qc|ca)-|spots-|road-)/.test(l.id)
     );
     expect(dataLayerStillOn, 'these data layers stay visible despite legend all-off').toEqual([]);
+  });
+
+  test('category bulk-toggle hides/shows all rows in that group', async () => {
+    await page.goto(APP_URL, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.stats', { timeout: 120_000 });
+    await page.waitForFunction(
+      () => window.__map && window.__map.getStyle()?.layers?.some((l) => /^(tde-|stf-wms-|zec-wms-|parc-)/.test(l.id)),
+      { timeout: 30_000 }
+    );
+
+    // Initial: all checkboxes in free group should be checked
+    const freeGroup = page.locator('.legend-group.legend-free');
+    const freeCheckboxes = freeGroup.locator('input[type="checkbox"]');
+    const initialCount = await freeCheckboxes.count();
+    expect(initialCount).toBeGreaterThan(0);
+
+    // Click "tout masquer" on free group
+    await freeGroup.locator('.legend-toggle').click();
+    await page.waitForTimeout(300);
+    const checkedAfterMask = await freeCheckboxes.evaluateAll((els) => els.filter((e) => e.checked).length);
+    expect(checkedAfterMask, 'all free-group checkboxes should be unchecked').toBe(0);
+
+    // Verify the action label flipped
+    const actionTextHidden = await freeGroup.locator('.legend-action').textContent();
+    expect(actionTextHidden?.trim()).toBe('tout afficher');
+
+    // Click again → restore
+    await freeGroup.locator('.legend-toggle').click();
+    await page.waitForTimeout(300);
+    const checkedAfterShow = await freeCheckboxes.evaluateAll((els) => els.filter((e) => e.checked).length);
+    expect(checkedAfterShow, 'all free-group checkboxes should be re-checked').toBe(initialCount);
+
+    const actionTextShown = await freeGroup.locator('.legend-action').textContent();
+    expect(actionTextShown?.trim()).toBe('tout masquer');
   });
 });

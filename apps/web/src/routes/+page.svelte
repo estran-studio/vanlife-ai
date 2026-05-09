@@ -33,26 +33,68 @@
 
 	// ── Map layers (territory + roads) ───────────────────────────────────────
 	// `id` may be a single layer or an array (paired fill+outline toggled together).
-	let layers: Record<string, { id: string | string[]; label: string; dot: string; visible: boolean }> = {
-		zec:        { id: 'zec-wms-layer',                            label: "Zone d'exploitation contrôlée (ZEC)", dot: 'zec',        visible: true },
-		reserve:    { id: 'reserve-wms-layer',                        label: 'Réserve faunique',                    dot: 'reserve',    visible: true },
-		pourvoirie: { id: 'pourvoirie-wms-layer',                     label: 'Pourvoirie à droits exclusifs',       dot: 'pourvoirie', visible: true },
-		stf:        { id: 'stf-wms-layer',                            label: 'Forêt publique provinciale (STF)',    dot: 'stf',        visible: true },
-		tdeBg:      { id: ['tde-bg-fill', 'tde-bg-outline'],          label: 'Terres publiques (PATP)',             dot: 'tde-bg',     visible: true },
-		tdeZec:     { id: ['tde-zec-fill', 'tde-zec-outline'],        label: 'Zones nommées PATP (cumul ZEC/Réserve/Pourvoirie)', dot: 'tde-zec', visible: true },
-		roads:      { id: 'discovery-roads-layer',                    label: "Routes d'accès aux ressources",       dot: 'road',       visible: true },
+	// `category` groups legend entries by camping eligibility:
+	//   'free' = camping rustique gratuit autorisé (max 7j, terres publiques hors zones contrôlées)
+	//   'paid' = accès payant ou camping interdit / réservation obligatoire
+	type LegendEntry = {
+		id: string | string[];
+		label: string;
+		dot: string;
+		visible: boolean;
+		category: 'free' | 'paid';
+	};
+	let layers: Record<string, LegendEntry> = {
+		// ✅ Camping autorisé / gratuit
+		stf:        { id: 'stf-wms-layer',                     label: 'Forêt publique provinciale (STF)',  dot: 'stf',     visible: true, category: 'free' },
+		tdeBg:      { id: ['tde-bg-fill', 'tde-bg-outline'],   label: 'Terres publiques (PATP)',           dot: 'tde-bg',  visible: true, category: 'free' },
+		roads:      { id: 'discovery-roads-layer',             label: "Routes d'accès aux ressources",     dot: 'road',    visible: true, category: 'free' },
+
+		// 💰 Payant ou contrôlé / camping non gratuit
+		zec:        { id: 'zec-wms-layer',                     label: "ZEC (Zone d'exploitation contrôlée)", dot: 'zec',        visible: true, category: 'paid' },
+		reserve:    { id: 'reserve-wms-layer',                 label: 'Réserve faunique (SÉPAQ)',            dot: 'reserve',    visible: true, category: 'paid' },
+		pourvoirie: { id: 'pourvoirie-wms-layer',              label: 'Pourvoirie à droits exclusifs',       dot: 'pourvoirie', visible: true, category: 'paid' },
+		parcQc:     { id: 'parc-qc-wms-layer',                 label: 'Parc national du Québec (SÉPAQ)',     dot: 'parc-qc',    visible: true, category: 'paid' },
+		parcCa:     { id: 'parc-ca-wms-layer',                 label: 'Parc national du Canada',             dot: 'parc-ca',    visible: true, category: 'paid' },
+		tdeZec:     { id: ['tde-zec-fill', 'tde-zec-outline'], label: 'Zones nommées PATP (cumul)',          dot: 'tde-zec',    visible: true, category: 'paid' },
 	};
 
-	function toggleLayer(key: string) {
-		const layer = layers[key];
-		layer.visible = !layer.visible;
-		layers = { ...layers, [key]: layer };
+	function setLayerVisibility(layer: LegendEntry, visible: boolean) {
+		layer.visible = visible;
 		if (!map) return;
 		const ids = Array.isArray(layer.id) ? layer.id : [layer.id];
 		for (const id of ids) {
 			if (map.getLayer(id)) {
-				map.setLayoutProperty(id, 'visibility', layer.visible ? 'visible' : 'none');
+				map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
 			}
+		}
+	}
+
+	function toggleLayer(key: string) {
+		const layer = layers[key];
+		setLayerVisibility(layer, !layer.visible);
+		layers = { ...layers, [key]: layer };
+	}
+
+	function toggleCategory(category: 'free' | 'paid') {
+		// If anything in the category is visible, hide all; otherwise show all.
+		const entries = Object.values(layers).filter((l) => l.category === category);
+		const anyVisible = entries.some((l) => l.visible);
+		const target = !anyVisible;
+		for (const l of entries) setLayerVisibility(l, target);
+		layers = { ...layers };
+	}
+
+	$: categoryAllVisible = (cat: 'free' | 'paid') =>
+		Object.values(layers).filter((l) => l.category === cat).every((l) => l.visible);
+
+	// ── Mode focus libres : overlay rouge sur zones payantes ────────────────
+	let exclusionMode = false;
+	function toggleExclusionMode() {
+		exclusionMode = !exclusionMode;
+		if (!map) return;
+		const vis = exclusionMode ? 'visible' : 'none';
+		for (const id of ['exclusion-fill', 'exclusion-outline']) {
+			if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
 		}
 	}
 
@@ -142,7 +184,9 @@
 						'circle-opacity': 0.9,
 					},
 				});
-				layers = { ...layers, [def.key]: { id: def.key, label: def.label, dot: def.dot, visible: true } };
+				// Spots imported by user — "free" by default; they're personal markers, not gov boundaries.
+				const spotCategory: 'free' | 'paid' = def.cat === 'prohibited' ? 'paid' : 'free';
+				layers = { ...layers, [def.key]: { id: def.key, label: def.label, dot: def.dot, visible: true, category: spotCategory } };
 			}
 
 			// Expand cluster on click
@@ -219,6 +263,17 @@
 					map.addLayer({ id: 'tde-zec-fill',    type: 'fill', source: 'tde-zec', paint: { 'fill-color': zecColor, 'fill-opacity': 0.45 } });
 					map.addLayer({ id: 'tde-zec-outline', type: 'line', source: 'tde-zec', paint: { 'line-color': zecColor, 'line-width': 2, 'line-opacity': 1 } });
 
+					// Exclusion overlay — flags PATP paid zones with bold red even if their WMS
+					// layer is hidden. Off by default; toggled by the "Mode focus libres" switch.
+					// NB: parcs nationaux not yet polygonalized — for now the WMS for parks must
+					// stay visible to know where parks are.
+					map.addLayer({ id: 'exclusion-fill',    type: 'fill', source: 'tde-zec',
+						paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.30 },
+						layout: { visibility: 'none' } });
+					map.addLayer({ id: 'exclusion-outline', type: 'line', source: 'tde-zec',
+						paint: { 'line-color': '#dc2626', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
+						layout: { visibility: 'none' } });
+
 					const roadsResult = await conn.query(`SELECT geometry_json FROM roads WHERE geometry_json IS NOT NULL`);
 					const roadFeatures = roadsResult.toArray().map(row => ({
 						type: 'Feature', geometry: JSON.parse(row.geometry_json), properties: {},
@@ -262,6 +317,8 @@
 				['zec-wms',        'WMS_MERN_ZEC'],
 				['reserve-wms',    'WMS_MERN_RESERVE_FAUNIQUE'],
 				['pourvoirie-wms', 'WMS_MERN_POURVOIRIE'],
+				['parc-qc-wms',    'WMS_MERN_PARC_NATIONAL_QUEBEC'],
+				['parc-ca-wms',    'WMS_MERN_PARC_NATIONAL_CANADA'],
 			] as [string, string][]) {
 				map.addSource(id, { type: 'raster', tileSize: 256, attribution: '© MERN Québec', tiles: [`${govWms}?${wmsP}&LAYERS=${layer}`] });
 				map.addLayer({ id: `${id}-layer`, type: 'raster', source: id, minzoom: 7, paint: { 'raster-opacity': 0.8 } });
@@ -334,14 +391,45 @@
 			<div class="stats">
 				<p class="status-line">🟢 Données chargées</p>
 
+				<label class="exclusion-toggle" class:active={exclusionMode}>
+					<input type="checkbox" checked={exclusionMode} on:change={toggleExclusionMode} />
+					<span class="exclusion-label">
+						<span class="exclusion-icon">🚫</span>
+						<span>Marquer les zones payantes (overlay rouge)</span>
+					</span>
+				</label>
+				<p class="exclusion-hint">Quand activé, les ZEC / Réserves / Pourvoiries sont surlignées en rouge même si leur couche WMS est cachée. Les parcs nationaux ne sont pas encore inclus dans ce masque — garder leurs couches visibles.</p>
+
 				<div class="legend">
-					{#each Object.entries(layers) as [key, layer]}
-						<label class="legend-row" class:muted={!layer.visible}>
-							<input type="checkbox" checked={layer.visible} on:change={() => toggleLayer(key)} />
-							<span class="dot {layer.dot}"></span>
-							<span>{layer.label}</span>
-						</label>
-					{/each}
+					<div class="legend-group legend-free">
+						<button class="legend-header legend-toggle" type="button" on:click={() => toggleCategory('free')} title="Tout afficher / masquer">
+							<span class="legend-icon">✅</span>
+							<span class="legend-title">Camping autorisé · gratuit (max 7j)</span>
+							<span class="legend-action">{categoryAllVisible('free') ? 'tout masquer' : 'tout afficher'}</span>
+						</button>
+						{#each Object.entries(layers).filter(([_, l]) => l.category === 'free') as [key, layer]}
+							<label class="legend-row" class:muted={!layer.visible}>
+								<input type="checkbox" checked={layer.visible} on:change={() => toggleLayer(key)} />
+								<span class="dot {layer.dot}"></span>
+								<span>{layer.label}</span>
+							</label>
+						{/each}
+					</div>
+
+					<div class="legend-group legend-paid">
+						<button class="legend-header legend-toggle" type="button" on:click={() => toggleCategory('paid')} title="Tout afficher / masquer">
+							<span class="legend-icon">💰</span>
+							<span class="legend-title">Payant ou contrôlé</span>
+							<span class="legend-action">{categoryAllVisible('paid') ? 'tout masquer' : 'tout afficher'}</span>
+						</button>
+						{#each Object.entries(layers).filter(([_, l]) => l.category === 'paid') as [key, layer]}
+							<label class="legend-row" class:muted={!layer.visible}>
+								<input type="checkbox" checked={layer.visible} on:change={() => toggleLayer(key)} />
+								<span class="dot {layer.dot}"></span>
+								<span>{layer.label}</span>
+							</label>
+						{/each}
+					</div>
 				</div>
 
 				<div class="import-section">
@@ -397,7 +485,49 @@
 	.stats { font-size: 0.85rem; }
 	.status-line { margin: 0 0 10px; }
 
-	.legend { display: flex; flex-direction: column; gap: 6px; }
+	.exclusion-toggle {
+		display: flex; align-items: center; gap: 8px;
+		padding: 8px 10px; margin-bottom: 6px;
+		background: rgba(220, 38, 38, 0.08);
+		border: 1px solid rgba(220, 38, 38, 0.25);
+		border-radius: 8px;
+		cursor: pointer; user-select: none;
+		font-size: 0.82rem; font-weight: 500;
+		transition: background 0.15s, border-color 0.15s;
+	}
+	.exclusion-toggle:hover { background: rgba(220, 38, 38, 0.14); }
+	.exclusion-toggle.active { background: rgba(220, 38, 38, 0.20); border-color: rgba(220, 38, 38, 0.55); }
+	.exclusion-toggle input[type="checkbox"] { accent-color: #dc2626; width: 14px; height: 14px; cursor: pointer; flex-shrink: 0; }
+	.exclusion-label { display: flex; align-items: center; gap: 6px; }
+	.exclusion-icon { font-size: 0.95rem; }
+	.exclusion-hint { font-size: 0.7rem; color: #888; margin: 0 0 12px; line-height: 1.35; padding: 0 2px; }
+
+	.legend { display: flex; flex-direction: column; gap: 14px; }
+	.legend-group { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); }
+	.legend-group.legend-free { background: rgba(74, 222, 128, 0.06); border-color: rgba(74, 222, 128, 0.18); }
+	.legend-group.legend-paid { background: rgba(248, 113, 113, 0.06); border-color: rgba(248, 113, 113, 0.18); }
+	.legend-header { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #d4d4d4; margin-bottom: 2px; }
+	.legend-icon { font-size: 0.85rem; }
+	.legend-toggle {
+		all: unset;
+		display: flex; align-items: center; gap: 6px;
+		width: 100%; cursor: pointer;
+		font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+		color: #d4d4d4; margin-bottom: 4px;
+		padding: 2px 0;
+		border-radius: 4px;
+		transition: color 0.15s;
+	}
+	.legend-toggle:hover { color: #ffffff; }
+	.legend-toggle:focus-visible { outline: 2px solid #ff5500; outline-offset: 2px; }
+	.legend-title { flex: 1; }
+	.legend-action {
+		font-size: 0.65rem; text-transform: none; letter-spacing: 0;
+		color: #888; font-weight: 500;
+		padding: 1px 6px; border-radius: 4px;
+		background: rgba(255,255,255,0.04);
+	}
+	.legend-toggle:hover .legend-action { color: #ff5500; background: rgba(255,85,0,0.1); }
 	.legend-row { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; cursor: pointer; user-select: none; transition: opacity 0.2s; }
 	.legend-row.muted { opacity: 0.4; }
 	.legend-row input[type="checkbox"] { accent-color: #ff5500; width: 14px; height: 14px; cursor: pointer; flex-shrink: 0; }
@@ -406,6 +536,8 @@
 	.dot.zec        { background: #6b7c4e; }
 	.dot.reserve    { background: #f5b942; }
 	.dot.pourvoirie { background: #8a9080; }
+	.dot.parc-qc    { background: #2563eb; }
+	.dot.parc-ca    { background: #dc2626; }
 	.dot.stf        { background: #22c55e; opacity: 0.7; }
 	.dot.road       { background: #facc15; }
 	.dot.tde-bg     { background: #00ffff; opacity: 0.55; }
