@@ -67,12 +67,15 @@ def run(region: Region) -> None:
         f"WHERE {admin_type_col} = '{admin_filter}'"
     )
 
+    # The COPY below adds its own `geometry_json` column from ST_AsGeoJSON,
+    # so exclude any pre-existing one from the source parquet to avoid a
+    # duplicate column at write time.
     print("  Joining roads × public lands ...")
     db.execute(
         f"""
         CREATE TABLE discovery_roads AS
         SELECT
-            r.* EXCLUDE (geom),
+            r.* EXCLUDE (geom, geometry_json),
             ST_GeomFromWKB(r.geom) AS road_geom,
             p.{name_col},
             p.{vocation_col}

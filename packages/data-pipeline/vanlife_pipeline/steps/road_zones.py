@@ -1,7 +1,19 @@
 """Step: build road corridors and split free vs paid by overlapping with
 PATP-named (paid) zones.
 
-Mirrors packages/data-pipeline/scripts/generate_road_zones.py.
+Pipeline note: this step originally targeted ~5k AQréseau "Accès aux
+ressources" lines. With OSM-via-Overpass we now process ~280k OSM ways,
+which makes a naive `unary_union(lines).buffer(...)` blow up to 45+ GB
+of RAM. The current implementation:
+
+  1. Loads the public-lands mask (free + paid) from the refined parquet.
+  2. Spatial-prefilters road centerlines via STRtree to those that touch
+     the mask — typically drops 80-90 % of input.
+  3. Buffers each surviving line individually (vectorised), then merges
+     buffered polygons in chunks via cascaded `unary_union`. Polygons of
+     short lines unify cheaply; this stays bounded in memory.
+  4. Splits free vs paid by intersecting the corridor against the paid
+     subset of the mask.
 """
 from __future__ import annotations
 
@@ -9,13 +21,20 @@ import json
 import os
 import time
 
+import geopandas as gpd
 import pandas as pd
 import pyproj
 from shapely import from_wkb
 from shapely.geometry import mapping, shape
 from shapely.ops import transform, unary_union
+from shapely.strtree import STRtree
 
 from ..region import Region
+
+# Buffering ~280k LineStrings in one shot is fine memory-wise (each line is
+# small) but the subsequent unary_union of 280k polygons is not. Process the
+# buffered polygons in chunks and recursively reduce.
+_UNION_CHUNK = 5000
 
 
 def _round_coords(obj, decimals: int):
@@ -103,25 +122,69 @@ def run(region: Region) -> None:
             errors += 1
     print(f"    {len(lines)} centrelines loaded ({errors} errors)")
 
-    print(f"  Unioning + buffering ({buffer_m} m) ...")
-    network = unary_union(lines)
-    t0 = time.time()
-    corridor = network.buffer(buffer_m)
-    print(f"    buffered in {time.time() - t0:.1f}s")
+    # ── Public-lands mask (in metric CRS) ───────────────────────────────
+    print("  Loading public-lands mask + paid subset ...")
+    tde_df = pd.read_parquet(refined_parquet)
+    paid_subset = tde_df[tde_df[public_name_col].isin(paid_name_values)]
+    print(f"    {len(tde_df)} public-land features ({len(paid_subset)} paid)")
 
-    print("  Loading paid PATP zones for split ...")
-    paid_df = pd.read_parquet(refined_parquet)
-    paid_df = paid_df[paid_df[public_name_col].isin(paid_name_values)]
-    print(f"    {len(paid_df)} paid features")
-    paid_geoms = []
-    for _, row in paid_df.iterrows():
+    public_geoms_metric: list = []
+    paid_geoms_metric: list = []
+    paid_idx_set = set(paid_subset.index)
+    for idx, gj in tde_df["geometry_json"].items():
         try:
-            wgs = shape(json.loads(row["geometry_json"]))
-            paid_geoms.append(transform(to_metric, wgs))
+            g_metric = transform(to_metric, shape(json.loads(gj)))
         except Exception:
-            pass
-    paid_union = unary_union(paid_geoms) if paid_geoms else None
+            continue
+        public_geoms_metric.append(g_metric)
+        if idx in paid_idx_set:
+            paid_geoms_metric.append(g_metric)
 
+    t0 = time.time()
+    public_mask = unary_union(public_geoms_metric) if public_geoms_metric else None
+    paid_union = unary_union(paid_geoms_metric) if paid_geoms_metric else None
+    print(
+        f"    public mask area={public_mask.area / 1e6:.0f} km², "
+        f"paid={paid_union.area / 1e6 if paid_union else 0:.0f} km² "
+        f"(unioned in {time.time() - t0:.1f}s)"
+    )
+
+    # ── Spatial pre-filter: only ways touching public lands ─────────────
+    if public_mask is not None and lines:
+        print(f"  Pre-filtering {len(lines)} ways against public-lands mask ...")
+        t0 = time.time()
+        tree = STRtree(lines)
+        keep = sorted(int(i) for i in tree.query(public_mask, predicate="intersects"))
+        relevant = [lines[i] for i in keep]
+        print(
+            f"    {len(relevant)}/{len(lines)} kept "
+            f"({100 * len(relevant) / max(len(lines), 1):.1f}%, "
+            f"{time.time() - t0:.1f}s)"
+        )
+    else:
+        relevant = lines
+
+    # ── Buffer each line, union in chunks (cascaded) ────────────────────
+    print(f"  Buffering ({buffer_m} m) + cascaded union by chunks of {_UNION_CHUNK} ...")
+    t0 = time.time()
+    gs = gpd.GeoSeries(relevant, crs=region.roads_crs)
+    buffered = gs.buffer(buffer_m)
+    print(f"    buffered {len(buffered)} polygons in {time.time() - t0:.1f}s")
+
+    chunks = []
+    t0 = time.time()
+    for k in range(0, len(buffered), _UNION_CHUNK):
+        chunk_union = unary_union(list(buffered.iloc[k : k + _UNION_CHUNK]))
+        chunks.append(chunk_union)
+        if (k // _UNION_CHUNK) % 5 == 0:
+            print(f"    chunk {k // _UNION_CHUNK + 1}/{(len(buffered) + _UNION_CHUNK - 1) // _UNION_CHUNK}")
+    corridor = unary_union(chunks) if chunks else None
+    print(f"    final corridor unioned in {time.time() - t0:.1f}s")
+
+    # ── Split free vs paid using the paid subset of the mask ────────────
+    if corridor is None:
+        print("  No corridor produced — skipping write")
+        return
     if paid_union is not None:
         paid_corridor = corridor.intersection(paid_union)
         free_corridor = corridor.difference(paid_union)
