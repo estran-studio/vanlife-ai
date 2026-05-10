@@ -5,6 +5,7 @@ VanLife Discovery AI is a high-performance, local-first "Geographical Processing
 
 ## Core Mandates
 - **Local-First & Stateless**: No central database for spots. All logic runs in the user's browser via WebAssembly (Rust) and DuckDB-Wasm.
+- **Resumable & Portable**: Long-running discovery tasks must be chunked and persisted in IndexedDB to survive tab closures. The core logic (Geo-Orchestrator) must be written in pure Rust for portability (WASM/Native).
 - **Privacy & BYOK**: "Bring Your Own Key" for all AI inference. Support for OpenAI-compatible APIs (OpenRouter, Ollama, etc.).
 - **Performance**: Use GeoParquet for spatial data and H3 indexing for heatmap generation.
 - **Surgical Execution**: Every feature must be validated against its technical feasibility in a browser environment.
