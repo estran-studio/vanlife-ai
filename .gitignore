@@ -33,3 +33,6 @@ test-results/
 
 # Temp scripts left behind by debugging sessions
 packages/browser-extension/*_tmp.js
+
+# Python dev environment (make setup)
+.venv/

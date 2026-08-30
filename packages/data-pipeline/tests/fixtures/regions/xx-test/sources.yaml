@@ -1,0 +1,16 @@
+sources:
+  public_lands:
+    type: shapefile
+    url: "https://example.invalid/lands.zip"
+    archive: lands
+    shapefile: lands.shp
+    encoding: latin-1
+    crs: "EPSG:3857"
+    columns: { category: "CAT" }
+  roads_osm:
+    type: overpass
+    url: "https://example.invalid/interpreter"
+    archive: roads_osm
+    highway_types: [track, unclassified]   # unknown key -> extras
+osm:
+  bbox: [-30.0, 40.0, -29.0, 41.0]

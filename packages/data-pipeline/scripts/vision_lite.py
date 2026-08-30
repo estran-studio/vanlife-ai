@@ -188,7 +188,7 @@ def main():
     print(f"  {len(unique_tiles)} unique tiles at zoom {args.zoom}")
 
     # Fetch and score
-    print(f"\nFetching and scoring tiles …")
+    print("\nFetching and scoring tiles …")
     results = []
     for i, (tx, ty) in enumerate(unique_tiles):
         try:

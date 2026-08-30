@@ -1,0 +1,28 @@
+# Synthetic region used by the test suite. Never shipped, never in
+# regions/registry.yaml. Its bbox is a 1° box in the Atlantic so any real
+# coordinate that leaks into a test fails VL-3 loudly.
+id: xx-test
+name:
+  fr: Région de test
+  en: Test region
+country: XX
+bbox: [-30.0, 40.0, -29.0, 41.0]
+center: [-29.5, 40.5]
+default_zoom: 10
+default_lang: fr
+
+crs:
+  source_lands: "EPSG:3857"
+  source_roads: "EPSG:3857"
+  source_admin: "EPSG:4326"
+  display: "EPSG:4326"
+
+camping_rules:
+  free_max_days: 3
+  legal_basis: "Fictional Test Lands Act"
+
+pipeline:
+  road_zones:
+    buffer_m: 250          # overrides the 1000 m default — asserted in tests
+  refine_lands:
+    coord_decimals: 6      # overrides the 4 default

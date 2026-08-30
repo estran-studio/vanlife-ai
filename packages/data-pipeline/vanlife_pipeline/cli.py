@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Callable, Dict
+from collections.abc import Callable
 
 from .region import Region, ensure_dirs, load_region
 from .steps import (
@@ -19,7 +19,7 @@ from .steps import (
 StepFn = Callable[[Region], None]
 
 # Order matters for `all` — each step assumes its predecessors ran.
-STEPS: Dict[str, StepFn] = {
+STEPS: dict[str, StepFn] = {
     "download": download.run,
     "refine_lands": refine_lands.run,
     "road_zones": road_zones.run,

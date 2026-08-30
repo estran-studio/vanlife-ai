@@ -27,3 +27,53 @@ vanlife-pipeline = "vanlife_pipeline.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["vanlife_pipeline*"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "hypothesis>=6.100",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-PyYAML>=6.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `spec` tests describe behaviour that is not built yet. They are excluded by
+# default so `make check` stays green and meaningful; `make spec` runs them to
+# show what is left. A milestone is done when its spec tests pass and the
+# marker comes off.
+addopts = "-m 'not spec' --strict-markers -q"
+markers = [
+    "spec: executable specification for unimplemented behaviour (excluded from make check)",
+    "integration: touches the filesystem or a real dataset",
+    "network: requires the network — never runs in the default suite",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+# Deliberately narrow: real errors and unused code, not style opinions. The
+# ratchet is in docs/WORKFLOW.md — rules get added, never removed.
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+ignore = ["B008"]
+
+[tool.mypy]
+python_version = "3.10"
+# Typed-set ratchet: a module joins this list when it is next touched, and
+# never leaves. New modules are typed from birth.
+files = [
+    "vanlife_pipeline/spots.py",
+    "vanlife_pipeline/invariants.py",
+    "vanlife_pipeline/scoring.py",
+    "vanlife_pipeline/evaluation.py",
+    "vanlife_pipeline/region.py",
+]
+strict = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["shapely.*", "geopandas.*", "duckdb.*", "pyproj.*"]
+ignore_missing_imports = true

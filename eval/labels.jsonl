@@ -1,0 +1,13 @@
+# Ground truth — one JSON object per line. This file IS the specification of
+# the scoring engine: `make check` fails when recall against it drops.
+#
+#   {"id": "...", "lon": -57.94, "lat": 48.95, "region_id": "ca-nl",
+#    "verdict": "good|usable|bad", "source": "ioverlander|osm|trip"}
+#
+# verdict: good   — worth a night
+#          usable — would do in a pinch
+#          bad    — mapped but unusable (gated, flooded, posted, occupied)
+# source:  trip   — labelled on the ground. Worth more than all the rest.
+#
+# Empty of data on purpose: scrape iOverlander/OSM for the island before
+# leaving, then add a line for every night of the trip.

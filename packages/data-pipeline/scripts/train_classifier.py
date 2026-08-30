@@ -180,7 +180,7 @@ def main():
         "ndvi_proxy","ndvi_std",
         "bare_frac","dark_frac",
     ]
-    coefs = list(zip(feature_names, clf.coef_[0]))
+    coefs = list(zip(feature_names, clf.coef_[0], strict=False))
     coefs.sort(key=lambda x: abs(x[1]), reverse=True)
     print("Top 10 features:")
     for name, coef in coefs[:10]:

@@ -1,0 +1,18 @@
+public_lands:
+  free_categories:
+    - source_field: CAT
+      values: ["OPEN", "FOREST"]
+      label_key: land_free
+      color: "#2e7d32"
+  paid_categories:
+    - source_field: CAT
+      values: ["PARK"]
+      label_key: land_paid
+      color: "#c62828"
+protected_areas:
+  paid_categories:
+    - source_field: CAT
+      values: ["RESERVE"]
+      label_key: protected
+roads:
+  resource_access_prefix: "Resource"

@@ -1,5 +1,15 @@
 # Architecture - VanLife Discovery AI
 
+> **⚠ Partly superseded — 2026-08-29.** Three parts of this document describe a
+> design that was abandoned: the client-side orchestrator (§System Overview,
+> §Core Components 1), the browser-side VLM cascade (§Data Flow tier 2–3), and
+> the tenure-first detection model. See `docs/DECISIONS.md` D-002 and D-003.
+>
+> Still accurate: the multi-region architecture, the pipeline invocation, and
+> the browser-extension ingestion. This file gets rewritten when the tier-1
+> detector lands — not before, because rewriting docs ahead of code is how the
+> previous design became fiction.
+
 ## System Overview
 The application operates as a client-side orchestrator. It fetches spatial data, processes it locally, and selectively sends "high-potential" candidates to Vision Language Models (VLM). A core architectural requirement is **Resumability**: long-running tasks (H3 indexing, Vision analysis) must be chunked and persisted to survive tab closures or app restarts.
 

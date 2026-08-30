@@ -25,12 +25,9 @@ import math
 import os
 import random
 import sys
-import time
 
-import requests
 from PIL import Image
 from shapely.geometry import Point, shape
-from shapely.prepared import prep
 
 sys.path.insert(0, os.path.dirname(__file__))
 from providers import PROVIDERS
@@ -146,7 +143,6 @@ def sample_negatives(
     Sample random points in zone_geom that are at least 0.003° (~300m) from
     any known positive spot.
     """
-    zone_prep = prep(zone_geom)
     rng = random.Random(seed)
 
     pos_set = {(round(lat, 3), round(lon, 3)) for lat, lon in positive_coords}
@@ -169,7 +165,7 @@ def sample_negatives(
         r = rng.random()
         cumulative = 0.0
         chosen = polys[-1]
-        for poly, w in zip(polys, weights):
+        for poly, w in zip(polys, weights, strict=False):
             cumulative += w
             if r <= cumulative:
                 chosen = poly
