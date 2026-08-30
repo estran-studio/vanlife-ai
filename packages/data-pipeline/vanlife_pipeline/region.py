@@ -8,10 +8,13 @@ from __future__ import annotations
 import copy
 import os
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from .spots import Tenure
 
 # Sensible defaults applied per pipeline step when a region's region.yaml
 # omits the field. Each step is expected to read from `region.step_config(name)`
@@ -51,12 +54,17 @@ def _read_yaml(path: Path) -> dict[str, Any] | None:
     return data
 
 
+class SourceType(str, Enum):
+    """How the downloader handles an input dataset."""
+    SHAPEFILE = "shapefile"      # zip download + shp → parquet
+    OVERPASS = "overpass"        # tiled OSM Overpass query → parquet
+    PBF = "pbf"                  # Geofabrik .osm.pbf extract → parquet
+    ARCGIS_REST = "arcgis_rest"  # paginated ArcGIS FeatureServer query → parquet
+
+
 @dataclass
 class Source:
-    """One input dataset. `type` decides how the downloader handles it:
-      - "shapefile": classic zip download + shp → parquet (default for back-compat)
-      - "overpass":  tiled OSM Overpass query → parquet
-    """
+    """One input dataset. `type` decides how the downloader handles it."""
     type: str = "shapefile"
     url: str = ""
     archive: str = ""
@@ -86,10 +94,42 @@ class TaxonomyEntry:
 
 
 @dataclass
+class ExclusionEntry:
+    """A source layer whose polygons are an absolute bar (invariant VL-4)."""
+    source: str
+    label_key: str
+    color: str | None = None
+
+
+@dataclass
+class TenureLayer:
+    """A source layer that assigns a tenure to the points it covers."""
+    source: str
+    tenure: Tenure
+    label_key: str
+
+    @classmethod
+    def from_dict(cls, row: dict[str, Any]) -> TenureLayer:
+        raw = row.get("tenure", Tenure.UNKNOWN.value)
+        try:
+            tenure = Tenure(raw)
+        except ValueError as exc:
+            valid = ", ".join(t.value for t in Tenure)
+            raise ValueError(
+                f"tenure_layers[{row.get('source')!r}].tenure={raw!r} "
+                f"is not one of: {valid}"
+            ) from exc
+        return cls(source=row["source"], tenure=tenure, label_key=row.get("label_key", ""))
+
+
+@dataclass
 class Taxonomy:
     public_lands_free: list[TaxonomyEntry] = field(default_factory=list)
     public_lands_paid: list[TaxonomyEntry] = field(default_factory=list)
     protected_areas_paid: list[TaxonomyEntry] = field(default_factory=list)
+    # Exclusion-model regions populate these two instead of the lists above.
+    hard_exclusions: list[ExclusionEntry] = field(default_factory=list)
+    tenure_layers: list[TenureLayer] = field(default_factory=list)
     roads_resource_prefix: str = ""
 
     @classmethod
@@ -107,8 +147,18 @@ class Taxonomy:
             public_lands_free=_entries(pl.get("free_categories")),
             public_lands_paid=_entries(pl.get("paid_categories")),
             protected_areas_paid=_entries(pa.get("paid_categories")),
+            hard_exclusions=[
+                ExclusionEntry(**row) for row in (data.get("hard_exclusions") or [])
+            ],
+            tenure_layers=[
+                TenureLayer.from_dict(row) for row in (data.get("tenure_layers") or [])
+            ],
             roads_resource_prefix=rd.get("resource_access_prefix", ""),
         )
+
+    def exclusion_sources(self) -> list[str]:
+        """Source keys whose polygons form the hard-exclusion mask."""
+        return [e.source for e in self.hard_exclusions]
 
     def public_lands_paid_values(self) -> list[str]:
         """All NOM_ZONE-style values flagged as paid in PATP."""
@@ -116,6 +166,49 @@ class Taxonomy:
         for e in self.public_lands_paid:
             out.extend(e.values)
         return out
+
+
+class TenureModel(str, Enum):
+    """How a region's land-tenure data answers "may I sleep here?".
+
+    Québec's PATP names public land *positively*: nothing is campable unless a
+    polygon says so. Newfoundland inverts it — the Crown holds ~95% of the
+    province by default and the useful data is what has been carved *out* of
+    it. The pipeline needs to know which way round it is; nothing else in the
+    code may assume one model.
+    """
+    INCLUSION = "inclusion"   # campable only where a polygon grants it
+    EXCLUSION = "exclusion"   # campable everywhere a polygon does not forbid it
+
+
+@dataclass
+class LandTenure:
+    model: TenureModel = TenureModel.INCLUSION
+    # Tenure assigned to a point no polygon covers. Under `exclusion` this is
+    # normally CROWN; under `inclusion` it is UNKNOWN.
+    default: Tenure = Tenure.UNKNOWN
+
+    @classmethod
+    def from_yaml(cls, data: dict[str, Any] | None) -> LandTenure:
+        if not data:
+            return cls()
+        raw_model = data.get("model", TenureModel.INCLUSION.value)
+        raw_default = data.get("default", Tenure.UNKNOWN.value)
+        try:
+            model = TenureModel(raw_model)
+        except ValueError as exc:
+            valid = ", ".join(m.value for m in TenureModel)
+            raise ValueError(
+                f"land_tenure.model={raw_model!r} is not one of: {valid}"
+            ) from exc
+        try:
+            default = Tenure(raw_default)
+        except ValueError as exc:
+            valid = ", ".join(t.value for t in Tenure)
+            raise ValueError(
+                f"land_tenure.default={raw_default!r} is not one of: {valid}"
+            ) from exc
+        return cls(model=model, default=default)
 
 
 @dataclass
@@ -132,6 +225,7 @@ class Region:
     crs: dict[str, str]
     sources: dict[str, Source]
     taxonomy: Taxonomy
+    land_tenure: LandTenure
     osm_bbox: list[float] | None
     camping_rules: dict[str, Any]
     pipeline: dict[str, dict[str, Any]]
@@ -186,6 +280,14 @@ def load_region(region_id: str, regions_dir: Path | None = None) -> Region:
         # Stash anything not on the dataclass into `extras`.
         known = {"type", "url", "archive", "shapefile", "encoding", "crs", "columns"}
         extras = {k: body.pop(k) for k in list(body.keys()) if k not in known}
+        try:
+            SourceType(body.get("type", SourceType.SHAPEFILE.value))
+        except ValueError as exc:
+            valid = ", ".join(t.value for t in SourceType)
+            raise ValueError(
+                f"{region_id}/sources.yaml: source {key!r} has type "
+                f"{body.get('type')!r}, not one of: {valid}"
+            ) from exc
         sources[key] = Source(extras=extras, **body)
 
     name = region_yaml.get("name", {}) or {}
@@ -209,6 +311,7 @@ def load_region(region_id: str, regions_dir: Path | None = None) -> Region:
         crs=region_yaml.get("crs", {}) or {},
         sources=sources,
         taxonomy=Taxonomy.from_yaml(taxonomy_yaml),
+        land_tenure=LandTenure.from_yaml(region_yaml.get("land_tenure")),
         osm_bbox=sources_yaml.get("osm", {}).get("bbox"),
         camping_rules=region_yaml.get("camping_rules", {}) or {},
         pipeline=region_yaml.get("pipeline", {}) or {},

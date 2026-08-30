@@ -1,0 +1,14 @@
+{
+  "region_name": "Newfoundland and Labrador",
+  "excl_park": "Provincial / national park",
+  "excl_protected": "Protected natural area",
+  "excl_federal": "Federal land",
+  "excl_indigenous": "Indigenous land",
+  "tenure_private": "Granted Crown title",
+  "tenure_applied": "Crown title applied for",
+  "tenure_crown": "Unreserved Crown land",
+  "signal_quarry": "Gravel pit / quarry",
+  "signal_abandoned_rail": "Abandoned rail grade",
+  "signal_track": "Forestry track",
+  "camping_unverified": "Stay limits on Crown land are not yet confirmed for this region."
+}

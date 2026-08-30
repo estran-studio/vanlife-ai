@@ -1,0 +1,52 @@
+id: ca-nl
+name:
+  fr: Terre-Neuve-et-Labrador
+  en: Newfoundland and Labrador
+country: CA
+# West, South, East, North in EPSG:4326 — the whole province, Labrador
+# included. This is the validation envelope (invariant VL-3); what the pipeline
+# actually processes is narrowed by sources.yaml `osm.bbox`.
+bbox: [-67.9, 46.55, -52.5, 60.4]
+# Centred on the island, which is where the first pass is aimed.
+center: [-56.0, 48.7]
+default_zoom: 6
+default_lang: en
+
+crs:
+  source_lands: "EPSG:3857"    # NL Land Use Atlas MapServer reports wkid 102100
+  source_roads: "EPSG:4326"    # Geofabrik .osm.pbf is WGS84
+  source_admin: "EPSG:3857"
+  display: "EPSG:4326"
+
+# Newfoundland inverts Québec: the Crown holds ~95% of the province, so land is
+# campable unless something carves it out. See docs/DECISIONS.md D-005.
+land_tenure:
+  model: exclusion
+  default: crown
+
+camping_rules:
+  # NOT VERIFIED. Public sources disagree — 14 days, 21 days, and "21 days per
+  # year" all appear. Read the regulation before this number is shown to anyone
+  # or used to filter anything. Until then the app must not state a limit.
+  verified: false
+  free_max_days: null
+  legal_basis: "Lands Act (NL) — regulation to be confirmed"
+  rules_url: "https://www.assembly.nl.ca/legislation/sr/annualregs/2002/Nr020087.htm"
+  notes: >
+    Camping on unreserved Crown land is broadly tolerated outside parks,
+    protected areas, and private property. Gravel pits are the local norm.
+
+pipeline:
+  road_zones:
+    # Tighter than Québec's 1000 m: the island's road network is dense enough
+    # relative to its size that a wide corridor would swallow everything.
+    buffer_m: 500
+    simplify_tolerance_m: 50
+    coord_decimals: 4
+  refine_lands:
+    simplify_tolerance_m: 50
+    coord_decimals: 4
+
+attribution:
+  fr: "Données: Gouvernement de Terre-Neuve-et-Labrador (Land Use Atlas), OpenStreetMap"
+  en: "Data: Government of Newfoundland and Labrador (Land Use Atlas), OpenStreetMap"

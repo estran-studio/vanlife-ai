@@ -32,7 +32,7 @@ import requests
 from shapely.geometry import LineString, mapping
 from shapely.ops import transform as shp_transform
 
-from ..region import Region, Source
+from ..region import Region, Source, SourceType
 
 # Sources that produce a parquet alongside their raw shapefile (consumed
 # downstream by refine_lands / road_zones / discovery_zones).
@@ -309,6 +309,24 @@ def _primary_succeeded(primary_name: str, region: Region) -> bool:
     return (region.raw_dir / primary.archive).exists()
 
 
+def _dispatch(name: str, source: Source, region: Region) -> bool:
+    """Route a source to its downloader. Returns True on success.
+
+    An unimplemented-but-declared type fails loudly here rather than falling
+    through to the shapefile path, where a .osm.pbf would be handed to a zip
+    extractor and the error would name the wrong thing.
+    """
+    if source.type == SourceType.OVERPASS.value:
+        return _download_overpass(name, source, region)
+    if source.type == SourceType.SHAPEFILE.value:
+        _download_shapefile(name, source, region)
+        return True
+    raise NotImplementedError(
+        f"[{name}] source type {source.type!r} is declared in sources.yaml but "
+        f"its downloader is not built yet (milestone 002)."
+    )
+
+
 def run(region: Region) -> None:
     # Two passes so fallbacks can short-circuit when the primary succeeded.
     primaries = {n: s for n, s in region.sources.items() if not s.fallback_for}
@@ -316,12 +334,8 @@ def run(region: Region) -> None:
 
     for name, source in primaries.items():
         print(f"[{name}] type={source.type}")
-        if source.type == "overpass":
-            ok = _download_overpass(name, source, region)
-            if not ok:
-                print(f"  primary {name} failed — fallbacks may be tried")
-        else:
-            _download_shapefile(name, source, region)
+        if not _dispatch(name, source, region):
+            print(f"  primary {name} failed — fallbacks may be tried")
 
     for name, source in fallbacks.items():
         primary_name = source.fallback_for
@@ -329,7 +343,4 @@ def run(region: Region) -> None:
             print(f"[{name}] skip — primary {primary_name} succeeded")
             continue
         print(f"[{name}] type={source.type} (fallback for {primary_name})")
-        if source.type == "overpass":
-            _download_overpass(name, source, region)
-        else:
-            _download_shapefile(name, source, region)
+        _dispatch(name, source, region)

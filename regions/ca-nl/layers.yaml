@@ -1,0 +1,21 @@
+# Map layers for the web app. Data layers point at files the pipeline has not
+# produced yet — the app skips a layer whose file is missing, so this is safe
+# to ship at status: planned.
+basemap:
+  style: https://demotiles.maplibre.org/style.json
+
+vector_layers:
+  - id: hard_exclusions
+    file: hard_exclusions.geojson
+    label_key: excl_park
+    type: fill
+    color: "#c62828"
+    opacity: 0.25
+    legend_group: exclusion
+
+  - id: candidates
+    file: candidates.geojson
+    label_key: signal_quarry
+    type: circle
+    color: "#f57f17"
+    legend_group: discovery

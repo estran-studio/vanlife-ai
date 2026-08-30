@@ -2,11 +2,12 @@
 
 _Auto-generated from `regions/registry.yaml` by `scripts/build_registry.py`._
 
-**Total: 5 regions** — 1 ready, 0 partial, 4 planned.
+**Total: 6 regions** — 1 ready, 0 partial, 5 planned.
 
 | | id | name | country | status |
 |---|---|---|---|---|
 | ✅ | `ca-qc` | Québec / Quebec | CA | ready |
+| ⏳ | `ca-nl` | Terre-Neuve-et-Labrador / Newfoundland and Labrador | CA | planned |
 | ⏳ | `ca-on` | Ontario / Ontario | CA | planned |
 | ⏳ | `ca-bc` | Colombie-Britannique / British Columbia | CA | planned |
 | ⏳ | `us-mt` | Montana / Montana | US | planned |

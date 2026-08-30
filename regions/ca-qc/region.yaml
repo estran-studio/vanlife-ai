@@ -15,6 +15,12 @@ crs:
   source_admin: "EPSG:4269"    # SDA municipalités native CRS (NAD83 geographic)
   display: "EPSG:4326"          # what the web app expects (WGS84)
 
+# Québec names public land positively via PATP: nothing is campable unless a
+# polygon grants it. The inverse of ca-nl. See docs/DECISIONS.md D-005.
+land_tenure:
+  model: inclusion
+  default: unknown
+
 camping_rules:
   # Limit on continuous wild camping at the same site, per provincial law.
   free_max_days: 7

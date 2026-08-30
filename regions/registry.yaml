@@ -14,6 +14,11 @@ regions:
     status: ready
     data_path: /data/ca-qc
 
+  - id: ca-nl
+    name: { fr: "Terre-Neuve-et-Labrador", en: "Newfoundland and Labrador" }
+    country: CA
+    status: planned
+
   - id: ca-on
     name: { fr: "Ontario", en: "Ontario" }
     country: CA

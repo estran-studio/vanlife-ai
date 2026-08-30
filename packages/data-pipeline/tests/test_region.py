@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-from vanlife_pipeline.region import PIPELINE_DEFAULTS, load_region
+from vanlife_pipeline.region import (
+    PIPELINE_DEFAULTS,
+    LandTenure,
+    SourceType,
+    TenureLayer,
+    TenureModel,
+    load_region,
+)
+from vanlife_pipeline.spots import Tenure
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REGIONS_DIR = REPO_ROOT / "regions"
@@ -77,3 +85,107 @@ def test_every_registered_region_loads(region_id):
 
 def test_fixture_region_is_not_in_the_registry():
     assert "xx-test" not in _registry_ids(), "the synthetic region must never ship"
+
+
+# --- Land tenure model (D-005) --------------------------------------------
+
+def test_tenure_defaults_to_inclusion_when_unspecified(xx_test):
+    """A region.yaml with no land_tenure block keeps the Québec behaviour."""
+    assert xx_test.land_tenure.model is TenureModel.INCLUSION
+    assert xx_test.land_tenure.default is Tenure.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "region_id,model,default",
+    [
+        ("ca-qc", TenureModel.INCLUSION, Tenure.UNKNOWN),
+        ("ca-nl", TenureModel.EXCLUSION, Tenure.CROWN),
+    ],
+)
+def test_real_regions_declare_their_tenure_model(region_id, model, default):
+    """Newfoundland inverts Québec — the pipeline must be told which way."""
+    region = load_region(region_id)
+    assert region.land_tenure.model is model
+    assert region.land_tenure.default is default
+
+
+def test_unknown_tenure_model_is_rejected_with_the_valid_values():
+    with pytest.raises(ValueError, match="inclusion, exclusion"):
+        LandTenure.from_yaml({"model": "whatever"})
+
+
+def test_unknown_default_tenure_is_rejected():
+    with pytest.raises(ValueError, match="crown, unknown, private_title"):
+        LandTenure.from_yaml({"model": "exclusion", "default": "freehold"})
+
+
+# --- Exclusion taxonomy ----------------------------------------------------
+
+def test_ca_nl_declares_its_hard_exclusions():
+    taxonomy = load_region("ca-nl").taxonomy
+    assert taxonomy.exclusion_sources() == [
+        "parks",
+        "natural_areas",
+        "federal_lands",
+        "indigenous_areas",
+    ]
+
+
+def test_ca_nl_maps_granted_title_to_a_tenure_not_an_exclusion():
+    """Private title lowers the score; it never removes the candidate (D-003)."""
+    taxonomy = load_region("ca-nl").taxonomy
+    assert [t.tenure for t in taxonomy.tenure_layers] == [
+        Tenure.PRIVATE_TITLE,
+        Tenure.PRIVATE_TITLE,
+    ]
+    assert "crown_titles" not in taxonomy.exclusion_sources()
+
+
+def test_unknown_tenure_in_a_tenure_layer_is_rejected():
+    with pytest.raises(ValueError, match="tenure_layers"):
+        TenureLayer.from_dict({"source": "x", "tenure": "leasehold"})
+
+
+@pytest.mark.parametrize("region_id", _registry_ids())
+def test_exclusion_regions_declare_at_least_one_hard_exclusion(region_id):
+    """An exclusion-model region with no bars would pass everything — the
+    single most dangerous config this schema allows."""
+    region = load_region(region_id)
+    if region.land_tenure.model is TenureModel.EXCLUSION:
+        assert region.taxonomy.hard_exclusions, (
+            f"{region_id} is exclusion-model but declares no hard_exclusions"
+        )
+
+
+# --- Source type contract --------------------------------------------------
+
+@pytest.mark.parametrize("region_id", _registry_ids())
+def test_every_declared_source_type_is_known(region_id):
+    """Validated at load: an unknown type used to fall through to the shapefile
+    downloader, where a .osm.pbf got handed to a zip extractor."""
+    for name, source in load_region(region_id).sources.items():
+        assert source.type in {t.value for t in SourceType}, f"{region_id}/{name}"
+
+
+def test_unknown_source_type_is_rejected_at_load(tmp_path):
+    region_dir = tmp_path / "xx-bad"
+    region_dir.mkdir()
+    (region_dir / "region.yaml").write_text("id: xx-bad\nbbox: [0, 0, 1, 1]\n")
+    (region_dir / "sources.yaml").write_text(
+        "sources:\n  roads:\n    type: carrier-pigeon\n    url: http://x.invalid\n"
+    )
+    with pytest.raises(ValueError, match="carrier-pigeon"):
+        load_region("xx-bad", regions_dir=tmp_path)
+
+
+# --- Camping rules honesty -------------------------------------------------
+
+@pytest.mark.parametrize("region_id", _registry_ids())
+def test_unverified_camping_rules_state_no_limit(region_id):
+    """If the stay limit has not been read in the regulation, the region must
+    not carry a number — a wrong legal figure is worse than none."""
+    rules = load_region(region_id).camping_rules
+    if rules.get("verified") is False:
+        assert rules.get("free_max_days") is None, (
+            f"{region_id} claims a stay limit it has not verified"
+        )

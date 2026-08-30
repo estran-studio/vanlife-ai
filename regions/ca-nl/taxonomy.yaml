@@ -1,0 +1,36 @@
+# Newfoundland uses the exclusion model (region.yaml land_tenure.model).
+# There is no "free_categories" list because the Crown default already grants
+# it — the data's job is to say what has been carved out.
+
+# Absolute bars. A candidate inside one of these is never emitted; this is
+# invariant VL-4 in vanlife_pipeline/invariants.py, and the only place where
+# tenure is a filter rather than a score.
+hard_exclusions:
+  - source: parks
+    label_key: excl_park
+    color: "#2e7d32"
+  - source: natural_areas
+    label_key: excl_protected
+    color: "#00695c"
+  - source: federal_lands
+    label_key: excl_federal
+    color: "#4527a0"
+  - source: indigenous_areas
+    label_key: excl_indigenous
+    color: "#ad1457"
+
+# Tenure assignment. A point inside one of these layers takes that tenure;
+# anything uncovered falls back to region.yaml land_tenure.default (crown).
+# Private title lowers the score — it never removes the candidate (D-003).
+tenure_layers:
+  - source: crown_titles
+    tenure: private_title
+    label_key: tenure_private
+  - source: crown_title_applications
+    tenure: private_title
+    label_key: tenure_applied
+
+roads:
+  # OSM highway=track is the island's resource-road equivalent; there is no
+  # AQréseau-style classification string to prefix-match here.
+  resource_access_prefix: ""

@@ -1,0 +1,14 @@
+{
+  "region_name": "Terre-Neuve-et-Labrador",
+  "excl_park": "Parc provincial / national",
+  "excl_protected": "Aire naturelle protégée",
+  "excl_federal": "Terre fédérale",
+  "excl_indigenous": "Terre autochtone",
+  "tenure_private": "Titre de la Couronne concédé",
+  "tenure_applied": "Demande de titre en cours",
+  "tenure_crown": "Terre de la Couronne non réservée",
+  "signal_quarry": "Gravière / carrière",
+  "signal_abandoned_rail": "Ancienne emprise ferroviaire",
+  "signal_track": "Chemin forestier",
+  "camping_unverified": "Les limites de séjour sur les terres de la Couronne ne sont pas encore confirmées pour cette région."
+}

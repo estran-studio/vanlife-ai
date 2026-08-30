@@ -1,0 +1,73 @@
+# Verified reachable 2026-08-29. Feature counts are from live count queries
+# against the MapServer; see docs/DECISIONS.md D-005.
+sources:
+  roads_osm:
+    type: pbf
+    # 259 MB, rebuilt daily. Preferred over Overpass: reproducible, dated, and
+    # it does not get the build rate-limited or IP-banned in CI.
+    url: https://download.geofabrik.de/north-america/canada/newfoundland-and-labrador-latest.osm.pbf
+    archive: roads_osm
+    crs: "EPSG:4326"
+    highway_types: [track, unclassified, residential, service, tertiary, secondary, primary, trunk]
+
+  # --- hard exclusions: what carves land out of the Crown default -----------
+  parks:
+    type: arcgis_rest
+    url: https://www.gov.nl.ca/landuseatlasmaps/rest/services/LandUseDetails/MapServer/19
+    archive: parks
+    crs: "EPSG:3857"
+    page_size: 2000          # MapServer maxRecordCount
+    approx_features: 71
+
+  natural_areas:
+    type: arcgis_rest
+    url: https://www.gov.nl.ca/landuseatlasmaps/rest/services/LandUseDetails/MapServer/20
+    archive: natural_areas
+    crs: "EPSG:3857"
+    page_size: 2000
+    approx_features: 160
+
+  federal_lands:
+    type: arcgis_rest
+    url: https://www.gov.nl.ca/landuseatlasmaps/rest/services/LandUseDetails/MapServer/25
+    archive: federal_lands
+    crs: "EPSG:3857"
+    page_size: 2000
+    approx_features: 242
+
+  indigenous_areas:
+    type: arcgis_rest
+    url: https://www.gov.nl.ca/landuseatlasmaps/rest/services/LandUseDetails/MapServer/12
+    archive: indigenous_areas
+    crs: "EPSG:3857"
+    page_size: 2000
+
+  # --- tenure: granted land is a risk score, never a hard bar (D-003) -------
+  crown_titles:
+    type: arcgis_rest
+    url: https://www.gov.nl.ca/landuseatlasmaps/rest/services/LandUseDetails/MapServer/3
+    archive: crown_titles
+    crs: "EPSG:3857"
+    page_size: 2000
+    approx_features: 78942    # ~40 paginated requests
+
+  crown_title_applications:
+    type: arcgis_rest
+    url: https://www.gov.nl.ca/landuseatlasmaps/rest/services/LandUseDetails/MapServer/2
+    archive: crown_title_applications
+    crs: "EPSG:3857"
+    page_size: 2000
+    approx_features: 2559
+
+  admin_boundaries:
+    type: arcgis_rest
+    url: https://www.gov.nl.ca/landuseatlasmaps/rest/services/LandUseDetails/MapServer/36
+    archive: admin
+    crs: "EPSG:3857"
+    page_size: 2000
+
+osm:
+  # The island only for the first pass. Labrador is a separate landmass with
+  # separate access and doubles the processing for no value on this trip;
+  # widen this to the region bbox when it is worth it.
+  bbox: [-59.6, 46.6, -52.5, 51.9]
