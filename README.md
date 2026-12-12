@@ -60,6 +60,13 @@ npm --prefix apps/web run dev      # http://localhost:5173/
 
 Visit `/` for the region picker, `/ca-qc` for the Quebec map.
 
+## Deployment
+
+Public site: <https://vanlife.estran.studio> (Cloudflare Pages project `vanlife-ai`).
+
+- **App**: `.github/workflows/pages.yml` builds `apps/web` (after regenerating the region registry) and runs `wrangler pages deploy` on every push to `main` touching the web app or `regions/`.
+- **Data**: pipeline outputs are not in git and exceed the Pages 25 MiB/file limit. They live in the R2 bucket `vanlife-data` and are served same-origin at `/data/*` by `apps/web/functions/data/[[path]].js`. After running the pipeline, publish them with `make publish-data` (needs `wrangler login`).
+
 ## Core Principles
 1. **Local-first**: every map renders client-side; no server-side storage of user data.
 2. **BYOK**: Bring Your Own Key for AI inference.

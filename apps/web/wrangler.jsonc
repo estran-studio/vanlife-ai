@@ -1,0 +1,6 @@
+{
+	"name": "vanlife-ai",
+	"pages_build_output_dir": "./build",
+	"compatibility_date": "2026-12-01",
+	"r2_buckets": [{ "binding": "WEB", "bucket_name": "vanlife-web" }]
+}

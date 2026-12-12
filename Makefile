@@ -9,7 +9,7 @@ PKG     := packages/data-pipeline
 UV      ?= uv
 
 .DEFAULT_GOAL := help
-.PHONY: help setup check lint types test spec eval eval-update fmt clean web-dev
+.PHONY: help setup check lint types test spec eval eval-update fmt clean web-dev publish-data
 
 help:  ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -50,3 +50,6 @@ web-dev:  ## Boot the SvelteKit app
 clean:  ## Remove caches (never touches raw/ or output/)
 	find . -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 	rm -rf $(PKG)/.pytest_cache $(PKG)/.mypy_cache $(PKG)/.ruff_cache
+
+publish-data:  ## Upload apps/web/static/data to R2 (served at vanlife.estran.studio/data/*)
+	./scripts/publish-data.sh
