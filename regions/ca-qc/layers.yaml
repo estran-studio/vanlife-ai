@@ -68,16 +68,17 @@ wms:
     opacity: 0.8
     minzoom: 7
 
-# Vector data layers loaded via DuckDB-Wasm or fetch.
+# Vector data layers: PMTiles archives under /data/<id>/ built by the pipeline
+# `tiles` step (`path` = archive, `layer` = vector layer inside it).
 data_layers:
   - id: tde-bg
     label_key: public_lands_patp
     category: free
     dot: tde-bg
     source:
-      kind: parquet
-      path: quebec_tde_refined.parquet
-      duck_table: tde
+      kind: pmtiles
+      path: lands.pmtiles
+      layer: lands
       filter: "background"   # not in named-zone list (see taxonomy.public_lands.paid_categories)
     style:
       paint: { fill: "#00ffff", fill_opacity: 0.05, line: "#00ffff", line_width: 0.5, line_opacity: 0.25 }
@@ -87,10 +88,10 @@ data_layers:
     category: paid
     dot: tde-zec
     source:
-      kind: parquet
-      path: quebec_tde_refined.parquet
-      duck_table: tde
-      filter: "named"        # rows whose NOM_ZONE matches a paid_categories value
+      kind: pmtiles
+      path: lands.pmtiles
+      layer: lands
+      filter: "named"        # rows whose zone matches a paid_categories value
     style:
       # Color comes from taxonomy.public_lands.paid_categories[].color via runtime expression.
       paint: { fill_match: zone, fill_opacity: 0.45, line_match: zone, line_width: 2, line_opacity: 1 }
@@ -100,15 +101,16 @@ data_layers:
     category: free
     dot: road
     source:
-      kind: parquet
-      path: discovery_zones.parquet
-      duck_table: roads
+      kind: pmtiles
+      path: roads.pmtiles
+      layer: roads
     style:
       paint: { line: "#facc15", line_width: 1, line_opacity: 0.7 }
       minzoom: 8
 
-# Single GeoJSON file used by the "Mode focus libres" exclusion overlay.
+# Paid/restricted zones used by the "Mode focus libres" exclusion overlay.
 exclusion_overlay:
-  source: paid_zones.geojson
+  source: paid_zones.pmtiles
+  layer: paid_zones
   fill: { color: "#dc2626", opacity: 0.30 }
   outline: { color: "#dc2626", width: 1.5, opacity: 0.85, dasharray: [3, 2] }

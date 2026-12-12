@@ -29,7 +29,7 @@ packages/
   browser-extension/         ← Chrome/Brave MV3 extension (region-neutral)
   core/                      ← Rust/WASM orchestrator (planned)
 apps/
-  web/                       ← SvelteKit + MapLibre + DuckDB-Wasm
+  web/                       ← SvelteKit + MapLibre + PMTiles
     src/routes/
       +page.svelte           ← region picker (world map, status dots)
       [region]/+page.svelte  ← per-region map (config-driven)
@@ -58,17 +58,17 @@ python3 -m venv /tmp/vanlife_pipeline_env
 npm --prefix apps/web run dev      # http://localhost:5173/
 ```
 
-Visit `/` for the region picker, `/ca-qc` for the Quebec map.
+Visit `/` for the region picker, `/ca-qc` for the Quebec map. The map view lives in the URL hash (`/ca-qc#9.50/48.85000/-67.53000` = zoom/lat/lng), so any view can be bookmarked; a plain reload returns to the last view.
 
 ## Deployment
 
 Public site: <https://vanlife.estran.studio> (Cloudflare Pages project `vanlife-ai`).
 
 - **App**: `.github/workflows/pages.yml` builds `apps/web` (after regenerating the region registry) and runs `wrangler pages deploy` on every push to `main` touching the web app or `regions/`.
-- **Data**: pipeline outputs are not in git and exceed the Pages 25 MiB/file limit. They live in the R2 bucket `vanlife-data` and are served same-origin at `/data/*` by `apps/web/functions/data/[[path]].js`. After running the pipeline, publish them with `make publish-data` (needs `wrangler login`).
+- **Data**: pipeline outputs are not in git and exceed the Pages 25 MiB/file limit. The map layers are PMTiles archives (pipeline step `tiles`): the browser fetches only the tiles in view with HTTP Range requests. They live in the R2 bucket `vanlife-web` and are served same-origin at `/data/*` by `apps/web/functions/data/[[path]].js`. After running the pipeline, publish them with `make publish-data` (needs `wrangler login`).
 
 ## Core Principles
 1. **Local-first**: every map renders client-side; no server-side storage of user data.
 2. **BYOK**: Bring Your Own Key for AI inference.
-3. **Geo-efficient**: spatial queries via DuckDB-Wasm + GeoParquet.
+3. **Geo-efficient**: the pipeline cuts map layers into PMTiles vector tiles; the browser loads only what is on screen.
 4. **Region-as-config**: the legal categories, CRSs, sources, and labels for a region all live in `regions/<id>/*.yaml` — adding a new region means adding YAML + running the pipeline, not editing pipeline code.

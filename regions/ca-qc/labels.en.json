@@ -17,12 +17,7 @@
   "marine_or_capital_park": "Marine / National Capital park",
   "named_zones_patp_cumulative": "Named PATP zones (cumulative)",
 
-  "loading_duckdb": "Loading DuckDB...",
   "loading_data": "Loading data...",
-  "loading_lands": "Downloading public lands",
-  "loading_roads": "Downloading roads",
-  "loading_paid_overlay": "Downloading paid zones",
-  "extracting_geometries": "Extracting geometries...",
   "data_loaded": "🟢 Data loaded",
 
   "free_camping_header": "Free wild camping · max {free_max_days} days",

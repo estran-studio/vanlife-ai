@@ -2,7 +2,7 @@
   "name": "vanlife-ai",
   "version": "0.1.0",
   "private": true,
-  "description": "Local-first Quebec wild-camping discovery (SvelteKit + DuckDB-Wasm + Rust/WASM)",
+  "description": "Local-first Quebec wild-camping discovery (SvelteKit + MapLibre + PMTiles)",
   "workspaces": [
     "apps/*",
     "packages/browser-extension"

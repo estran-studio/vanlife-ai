@@ -1,11 +1,10 @@
 """Step: filter MTQ resource roads to those intersecting public lands AND
-outside urban polygons. Output: <output>/discovery_zones.parquet then mirror
-to <web>/discovery_zones.parquet for browser DuckDB consumption.
+outside urban polygons. Output: <output>/discovery_zones.parquet (the `tiles`
+step cuts it into the map's roads layer).
 """
 from __future__ import annotations
 
 import os
-import shutil
 
 import duckdb
 
@@ -106,9 +105,5 @@ def run(region: Region) -> None:
     """
     )
 
-    # Mirror to apps/web/static/data/<id>/ for browser DuckDB.
-    web_path = str(region.web_data_dir / "discovery_zones.parquet")
-    region.web_data_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(out_parquet, web_path)
     size = os.path.getsize(out_parquet) / 1024 / 1024
-    print(f"  Wrote {out_parquet} + mirror ({size:.1f} MB)")
+    print(f"  Wrote {out_parquet} ({size:.1f} MB)")

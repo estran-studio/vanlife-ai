@@ -115,3 +115,21 @@ descend, `make check` as the single gate, PR as merge gate with review before
 it, the two human gates (design ratification, demo), the test-count ratchet.
 Not adopted: ethos missions (no team to delegate to), the full standards
 corpus (two thirds is plugin distribution), the 11-phase release process.
+
+---
+
+## D-008 — The map reads vector tiles, not whole-region files
+**2026-12-12**
+
+The pipeline step `tiles` cuts the map layers (public lands, discovery roads,
+paid zones) into PMTiles archives; the browser fetches only the tiles in view
+with HTTP Range requests. DuckDB-Wasm is gone from the web app, and with it
+the web-site DuckDB init failure noted in D-007.
+
+**Why:** opening `/ca-qc` downloaded ~80 MB (34 MB DuckDB WASM + its spatial
+extension + 37 MB of parquet + 6 MB of GeoJSON) and parsed every geometry of
+the province before the first layer drew — slow on a phone over LTE, which is
+where the map is used. Since D-002 the browser computes nothing, so DuckDB was
+only a parquet decoder. The initial view at zoom 7 now needs a few hundred KB.
+The tiles are built with GDAL's PMTiles driver (pyogrio, already a dependency),
+so the pipeline gained no new tool.

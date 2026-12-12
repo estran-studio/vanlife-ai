@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
-	import { getDuckDB, loadParquet, fetchWithProgress } from '$lib/duckdb/client';
+	import { Protocol } from 'pmtiles';
+	import { replaceState } from '$app/navigation';
 	import { tStore, currentLang } from '$lib/regions/i18n';
 	import LangSwitcher from '$lib/components/LangSwitcher.svelte';
 
@@ -23,27 +24,28 @@
 	let mapContainer: HTMLElement;
 	let map: maplibregl.Map;
 	let loading = true;
-	let status = 'Initialisation...';
-	// Progress for the current sub-step (download bytes). null = no bar shown.
-	let progress: { loaded: number; total: number } | null = null;
-
-	function fmtMB(bytes: number) {
-		return (bytes / 1024 / 1024).toFixed(1);
-	}
-	function makeProgressFor(label: string) {
-		return (loaded: number, total: number) => {
-			progress = { loaded, total };
-			if (total > 0) {
-				const pct = Math.round((loaded / total) * 100);
-				status = `${label} · ${pct}% (${fmtMB(loaded)} / ${fmtMB(total)} MB)`;
-			} else {
-				status = `${label} · ${fmtMB(loaded)} MB`;
-			}
-		};
-	}
+	let loadError = '';
 	let fileInput: HTMLInputElement;
 	let spotsLoaded = false;
 	let spotCount = 0;
+
+	// ── Map view ⇄ URL hash ──────────────────────────────────────────────────
+	// `#zoom/lat/lng` (MapLibre/OSM convention) makes any view bookmarkable; the
+	// last view is also kept in localStorage so a bare reload lands where you were.
+	type View = { center: [number, number]; zoom: number };
+	const VIEW = /^#?(\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)$/;
+
+	function parseView(s: string | null): View | null {
+		const m = s ? VIEW.exec(s) : null;
+		if (!m) return null;
+		const [zoom, lat, lng] = m.slice(1).map(Number);
+		return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { center: [lng, lat], zoom } : null;
+	}
+
+	function formatView(): string {
+		const { lng, lat } = map.getCenter();
+		return `${map.getZoom().toFixed(2)}/${lat.toFixed(5)}/${lng.toFixed(5)}`;
+	}
 
 	// Build the list of paid public-lands NOM_ZONE values from taxonomy at runtime.
 	$: paidNamedZones = (taxonomy?.public_lands?.paid_categories ?? [])
@@ -278,112 +280,58 @@
 		spotCount = spots.length;
 	}
 
-	// ── DuckDB / parquet data ────────────────────────────────────────────────
-	async function initData() {
-		try {
-			status = t('loading_duckdb');
-			const db = await getDuckDB();
+	// ── Vector data (PMTiles) ────────────────────────────────────────────────
+	// Each data layer reads one PMTiles archive (built by the pipeline `tiles`
+	// step); MapLibre fetches only the tiles in view via HTTP Range requests.
+	type TileSource = { path: string; layer: string };
 
-			status = t('loading_data');
-			// Find tde + roads sources from layers config (source.path is region-relative).
-			const tdeLayer = (layersConfig?.data_layers ?? []).find((l: any) => l.source?.duck_table === 'tde');
-			const roadLayer = (layersConfig?.data_layers ?? []).find((l: any) => l.source?.duck_table === 'roads');
-			if (tdeLayer) {
-				await loadParquet(`${dataPath}/${tdeLayer.source.path}`, 'tde',
-					makeProgressFor(t('loading_lands')));
-			}
-			if (roadLayer) {
-				await loadParquet(`${dataPath}/${roadLayer.source.path}`, 'roads',
-					makeProgressFor(t('loading_roads')));
-			}
-			progress = null;
+	function addVectorSource(src: TileSource): { source: string; 'source-layer': string } {
+		if (!map.getSource(src.path)) {
+			const url = new URL(`${dataPath}/${src.path}`, location.href);
+			map.addSource(src.path, { type: 'vector', url: `pmtiles://${url}` });
+		}
+		return { source: src.path, 'source-layer': src.layer };
+	}
 
-			status = t('extracting_geometries');
-			const conn = await db.connect();
+	function addDataLayers() {
+		const sources: Record<string, TileSource> = Object.fromEntries(
+			(layersConfig?.data_layers ?? []).map((l: any) => [l.id, l.source])
+		);
+		// Paid named zones come from taxonomy.public_lands.paid_categories (per-region).
+		const named = ['in', ['get', 'zone'], ['literal', paidNamedZones]];
 
-			// Named-zone values come from taxonomy.public_lands.paid_categories (per-region).
-			// SQL needs single-quote escaping for the apostrophes that show up in
-			// some PATP names (e.g. "Zone d'exploitation contrôlée").
-			const NAMED_ZONES: string[] = paidNamedZones;
-			const zoneList = NAMED_ZONES.map(z => `'${z.replace(/'/g, "''")}'`).join(', ');
+		if (sources['tde-bg']) {
+			const src = addVectorSource(sources['tde-bg']);
+			map.addLayer({ id: 'tde-bg-fill',    type: 'fill', ...src, filter: ['!', named] as any, paint: { 'fill-color': '#00ffff', 'fill-opacity': 0.05 } });
+			map.addLayer({ id: 'tde-bg-outline', type: 'line', ...src, filter: ['!', named] as any, paint: { 'line-color': '#00ffff', 'line-width': 0.5, 'line-opacity': 0.25 } });
+		}
+		if (sources['tde-zec']) {
+			const src = addVectorSource(sources['tde-zec']);
+			// Color expression built from taxonomy.public_lands.paid_categories[].color.
+			map.addLayer({ id: 'tde-zec-fill',    type: 'fill', ...src, filter: named as any, paint: { 'fill-color': paidColorMatch as any, 'fill-opacity': 0.45 } });
+			map.addLayer({ id: 'tde-zec-outline', type: 'line', ...src, filter: named as any, paint: { 'line-color': paidColorMatch as any, 'line-width': 2, 'line-opacity': 1 } });
+		}
 
-			try {
-				const bgResult = await conn.query(`
-					SELECT geometry_json, NOM_ZONE, VOCATION FROM tde
-					WHERE NOM_ZONE NOT IN (${zoneList})
-				`);
-				const bgFeatures = bgResult.toArray().map(row => ({
-					type: 'Feature', geometry: JSON.parse(row.geometry_json),
-					properties: { zone: row.NOM_ZONE, vocation: row.VOCATION },
-				}));
+		// Exclusion overlay — paints every paid/restricted zone in red, even when
+		// their individual WMS/PATP layer is hidden. Off by default; toggled by
+		// the "Mode focus libres" switch above the legend.
+		// Source = paid_zones (PATP ZEC/Réserve/Pourvoirie + parcs nationaux
+		// Qc/Canada + réserves écologiques/biodiversité/aquatiques + refuges fauniques).
+		const exclusion = layersConfig?.exclusion_overlay;
+		if (exclusion) {
+			const src = addVectorSource({ path: exclusion.source, layer: exclusion.layer });
+			map.addLayer({ id: 'exclusion-fill', type: 'fill', ...src,
+				paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.30 },
+				layout: { visibility: 'none' } });
+			map.addLayer({ id: 'exclusion-outline', type: 'line', ...src,
+				paint: { 'line-color': '#dc2626', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
+				layout: { visibility: 'none' } });
+		}
 
-				const zecResult = await conn.query(`
-					SELECT geometry_json, NOM_ZONE, VOCATION FROM tde
-					WHERE NOM_ZONE IN (${zoneList})
-				`);
-				const zecFeatures = zecResult.toArray().map(row => ({
-					type: 'Feature', geometry: JSON.parse(row.geometry_json),
-					properties: { zone: row.NOM_ZONE, vocation: row.VOCATION },
-				}));
-
-				// `map.isStyleLoaded()` returns false while WMS tiles are still loading
-				// (known MapLibre quirk) — gating data layers on it would silently skip them.
-				if (map) {
-					if (map.getSource('tde-bg')) map.removeSource('tde-bg');
-					map.addSource('tde-bg', { type: 'geojson', data: { type: 'FeatureCollection', features: bgFeatures } });
-					map.addLayer({ id: 'tde-bg-fill',    type: 'fill', source: 'tde-bg', paint: { 'fill-color': '#00ffff', 'fill-opacity': 0.05 } });
-					map.addLayer({ id: 'tde-bg-outline', type: 'line', source: 'tde-bg', paint: { 'line-color': '#00ffff', 'line-width': 0.5, 'line-opacity': 0.25 } });
-
-					if (map.getSource('tde-zec')) map.removeSource('tde-zec');
-					map.addSource('tde-zec', { type: 'geojson', data: { type: 'FeatureCollection', features: zecFeatures } });
-					// Color expression built from taxonomy.public_lands.paid_categories[].color.
-					map.addLayer({ id: 'tde-zec-fill',    type: 'fill', source: 'tde-zec', paint: { 'fill-color': paidColorMatch as any, 'fill-opacity': 0.45 } });
-					map.addLayer({ id: 'tde-zec-outline', type: 'line', source: 'tde-zec', paint: { 'line-color': paidColorMatch as any, 'line-width': 2, 'line-opacity': 1 } });
-
-					// Exclusion overlay — paints every paid/restricted zone in red, even when
-					// their individual WMS/PATP layer is hidden. Off by default; toggled by
-					// the "Mode focus libres" switch above the legend.
-					// Source = paid_zones.geojson (PATP ZEC/Réserve/Pourvoirie + parcs nationaux
-					// Qc/Canada + réserves écologiques/biodiversité/aquatiques + refuges fauniques).
-					try {
-						const paidPath = layersConfig?.exclusion_overlay?.source ?? 'paid_zones.geojson';
-						status = t('loading_paid_overlay');
-						const paidBytes = await fetchWithProgress(
-							`${dataPath}/${paidPath}`,
-							makeProgressFor(t('loading_paid_overlay'))
-						);
-						progress = null;
-						const paidGeojson = JSON.parse(new TextDecoder().decode(paidBytes));
-						if (map.getSource('paid-zones')) map.removeSource('paid-zones');
-						map.addSource('paid-zones', { type: 'geojson', data: paidGeojson });
-						map.addLayer({ id: 'exclusion-fill', type: 'fill', source: 'paid-zones',
-							paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.30 },
-							layout: { visibility: 'none' } });
-						map.addLayer({ id: 'exclusion-outline', type: 'line', source: 'paid-zones',
-							paint: { 'line-color': '#dc2626', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] },
-							layout: { visibility: 'none' } });
-					} catch (e) {
-						progress = null;
-						console.warn('paid_zones.geojson unavailable — exclusion mode disabled', e);
-					}
-
-					const roadsResult = await conn.query(`SELECT geometry_json FROM roads WHERE geometry_json IS NOT NULL`);
-					const roadFeatures = roadsResult.toArray().map(row => ({
-						type: 'Feature', geometry: JSON.parse(row.geometry_json), properties: {},
-					}));
-					if (map.getSource('discovery-roads')) map.removeSource('discovery-roads');
-					map.addSource('discovery-roads', { type: 'geojson', data: { type: 'FeatureCollection', features: roadFeatures } });
-					map.addLayer({ id: 'discovery-roads-layer', type: 'line', source: 'discovery-roads',
-						minzoom: 8, paint: { 'line-color': '#facc15', 'line-width': 1, 'line-opacity': 0.7 } });
-				}
-			} finally {
-				await conn.close();
-			}
-
-			loading = false;
-		} catch (e: any) {
-			console.error(e);
-			status = t('error', { message: e.message });
+		if (sources['discovery-roads-layer']) {
+			const src = addVectorSource(sources['discovery-roads-layer']);
+			map.addLayer({ id: 'discovery-roads-layer', type: 'line', ...src,
+				minzoom: 8, paint: { 'line-color': '#facc15', 'line-width': 1, 'line-opacity': 0.7 } });
 		}
 	}
 
@@ -398,14 +346,35 @@
 	onMount(() => {
 		if (!ready) return;  // 'planned' regions render the stub block below
 
+		const viewKey = `vanlife:view:${region.id}`;
+		const saved = parseView(location.hash) ?? parseView(localStorage.getItem(viewKey));
+
+		const protocol = new Protocol();
+		maplibregl.addProtocol('pmtiles', protocol.tile);
+
 		map = new maplibregl.Map({
 			container: mapContainer,
 			style: layersConfig?.basemap?.url ?? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-			center: (config?.center ?? [0, 0]) as [number, number],
-			zoom: config?.default_zoom ?? 5,
+			center: saved?.center ?? ((config?.center ?? [0, 0]) as [number, number]),
+			zoom: saved?.zoom ?? config?.default_zoom ?? 5,
 		});
 
+		// Also run on load, so a restored view is in the URL before the first move.
+		const saveView = () => {
+			const view = formatView();
+			localStorage.setItem(viewKey, view);
+			replaceState(`#${view}`, {});
+		};
+		map.on('moveend', saveView);
+		// A bookmark or edited hash on the already-open page: no reload, just move.
+		const onHashChange = () => {
+			const view = parseView(location.hash);
+			if (view) map.jumpTo(view);
+		};
+		window.addEventListener('hashchange', onHashChange);
+
 		map.on('load', () => {
+			saveView();
 			// Add every WMS raster layer described in layers.yaml.wms.
 			for (const w of (layersConfig?.wms ?? [])) {
 				const sourceId = w.id;
@@ -426,7 +395,13 @@
 				map.addLayer(layerOpts);
 			}
 
-			initData();
+			try {
+				addDataLayers();
+				loading = false;
+			} catch (e: any) {
+				console.error(e);
+				loadError = t('error', { message: e.message });
+			}
 		});
 
 		map.on('contextmenu', (e) => {
@@ -471,7 +446,11 @@
 		map.on('mouseleave', 'spots-camping spots-trail spots-service spots-prohibited'.split(' '), () => { map.getCanvas().style.cursor = ''; });
 
 		(window as any).__map = map;
-		return () => map.remove();
+		return () => {
+			window.removeEventListener('hashchange', onHashChange);
+			map.remove();
+			maplibregl.removeProtocol('pmtiles');
+		};
 	});
 </script>
 
@@ -498,16 +477,7 @@
 		{#if loading}
 			<div class="loader">
 				<div class="spinner"></div>
-				<p class="loader-status">{status}</p>
-				{#if progress}
-					<div class="progress-bar">
-						<div
-							class="progress-fill"
-							class:indeterminate={!progress.total}
-							style:width={progress.total ? `${(progress.loaded / progress.total) * 100}%` : '40%'}
-						></div>
-					</div>
-				{/if}
+				<p class="loader-status">{loadError || t('loading_data')}</p>
 			</div>
 		{:else}
 			<div class="stats">
@@ -619,22 +589,6 @@
 	.loader { display: flex; flex-direction: column; align-items: center; padding: 20px 0; gap: 10px; width: 100%; }
 	.spinner { width: 30px; height: 30px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #ff5500; border-radius: 50%; animation: spin 1s linear infinite; }
 	.loader-status { margin: 0; font-size: 0.78rem; text-align: center; line-height: 1.4; color: #d4d4d4; word-break: break-word; }
-	.progress-bar {
-		width: 100%; height: 6px;
-		background: rgba(255,255,255,0.08);
-		border-radius: 3px; overflow: hidden;
-	}
-	.progress-fill {
-		height: 100%;
-		background: linear-gradient(90deg, #ff5500 0%, #ff7733 100%);
-		transition: width 0.15s linear;
-		border-radius: 3px;
-	}
-	.progress-fill.indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
-	@keyframes indeterminate {
-		0%   { margin-left: -40%; }
-		100% { margin-left: 100%; }
-	}
 	@keyframes spin { to { transform: rotate(360deg); } }
 
 	.stats { font-size: 0.85rem; }

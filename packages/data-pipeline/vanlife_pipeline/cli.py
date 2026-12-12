@@ -14,6 +14,7 @@ from .steps import (
     paid_zones,
     refine_lands,
     road_zones,
+    tiles,
 )
 
 StepFn = Callable[[Region], None]
@@ -27,6 +28,7 @@ STEPS: dict[str, StepFn] = {
     "discovery_zones": discovery_zones.run,
     "candidates": candidates.run,
     "osm_spots": osm_spots.run,
+    "tiles": tiles.run,
 }
 
 

@@ -70,6 +70,9 @@ files = [
     "vanlife_pipeline/scoring.py",
     "vanlife_pipeline/evaluation.py",
     "vanlife_pipeline/region.py",
+    "vanlife_pipeline/steps/discovery_zones.py",
+    "vanlife_pipeline/steps/refine_lands.py",
+    "vanlife_pipeline/steps/tiles.py",
 ]
 strict = true
 warn_unused_ignores = true

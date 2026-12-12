@@ -10,9 +10,8 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@duckdb/duckdb-wasm": "^1.28.0",
-    "apache-arrow": "^15.0.0",
-    "maplibre-gl": "^4.5.0"
+    "maplibre-gl": "^4.5.0",
+    "pmtiles": "^4.5.0"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.5",

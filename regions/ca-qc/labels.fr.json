@@ -17,12 +17,7 @@
   "marine_or_capital_park": "Parc marin / Capitale nationale",
   "named_zones_patp_cumulative": "Zones nommées PATP (cumul)",
 
-  "loading_duckdb": "Chargement de DuckDB...",
   "loading_data": "Chargement des données...",
-  "loading_lands": "Téléchargement des terres publiques",
-  "loading_roads": "Téléchargement des routes",
-  "loading_paid_overlay": "Téléchargement des zones payantes",
-  "extracting_geometries": "Extraction des géométries...",
   "data_loaded": "🟢 Données chargées",
 
   "free_camping_header": "Camping autorisé · gratuit (max {free_max_days}j)",

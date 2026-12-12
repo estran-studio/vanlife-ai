@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Any
 
 import duckdb
 import pyarrow as pa
@@ -28,7 +29,7 @@ from shapely.validation import make_valid
 from ..region import Region
 
 
-def _round_coords(obj, decimals: int):
+def _round_coords(obj: Any, decimals: int) -> Any:
     if isinstance(obj, list):
         return [_round_coords(v, decimals) for v in obj]
     if isinstance(obj, float):
@@ -144,10 +145,3 @@ def run(region: Region) -> None:
     pq.write_table(table, refined_parquet, compression="snappy")
     size = os.path.getsize(refined_parquet) / 1024 / 1024
     print(f"  Wrote {refined_parquet} ({size:.1f} MB)")
-
-    # Mirror into the web app's static dir so the browser DuckDB can fetch it.
-    import shutil
-    region.web_data_dir.mkdir(parents=True, exist_ok=True)
-    web_path = str(region.web_data_dir / "quebec_tde_refined.parquet")
-    shutil.copy2(refined_parquet, web_path)
-    print(f"  Mirrored → {web_path}")

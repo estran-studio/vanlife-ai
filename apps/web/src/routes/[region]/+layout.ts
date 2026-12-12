@@ -7,7 +7,7 @@
  * - Pushes labels + region into the i18n stores so `t()` works in the page.
  *
  * The page itself remains a CSR — no server-side rendering — because the
- * map and DuckDB-WASM only run client-side. This loader still works in CSR
+ * map only runs client-side. This loader still works in CSR
  * mode (SvelteKit invokes it on every nav).
  */
 import { error } from '@sveltejs/kit';
