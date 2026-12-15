@@ -84,7 +84,7 @@ def run(region: Region) -> None:
     roads_parquet, roads_kind = _select_roads_parquet(region)
     print(f"  roads source: {os.path.basename(roads_parquet)} ({roads_kind})")
 
-    paid_name_values = region.taxonomy.public_lands_paid_values()
+    tax = region.taxonomy
     public_name_col = public_src.columns.get("name", "NOM_ZONE")
 
     cfg = region.step_config("road_zones")
@@ -125,7 +125,9 @@ def run(region: Region) -> None:
     # ── Public-lands mask (in metric CRS) ───────────────────────────────
     print("  Loading public-lands mask + paid subset ...")
     tde_df = pd.read_parquet(refined_parquet)
-    paid_subset = tde_df[tde_df[public_name_col].isin(paid_name_values)]
+    paid_subset = tde_df[
+        tde_df[public_name_col].map(lambda v: tax.paid_public_lands_label(public_name_col, v)).notna()
+    ]
     print(f"    {len(tde_df)} public-land features ({len(paid_subset)} paid)")
 
     public_geoms_metric: list = []

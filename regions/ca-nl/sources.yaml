@@ -5,7 +5,7 @@ sources:
     type: pbf
     # 259 MB, rebuilt daily. Preferred over Overpass: reproducible, dated, and
     # it does not get the build rate-limited or IP-banned in CI.
-    url: https://download.geofabrik.de/north-america/canada/newfoundland-and-labrador-latest.osm.pbf
+    url: https://download.geofabrik.de/north-america/canada/newfoundland-and-labrador/newfoundland-and-labrador-latest.osm.pbf
     archive: roads_osm
     crs: "EPSG:4326"
     highway_types: [track, unclassified, residential, service, tertiary, secondary, primary, trunk]

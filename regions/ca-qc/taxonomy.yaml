@@ -10,19 +10,59 @@ public_lands:
     - source_field: VOCATION
       values: ["Utilisation multiple", "Utilisation multiple modulée"]
       label_key: public_lands_free
+  # PATP NOM_ZONE is free text, not a closed list: "Réserve faunique de
+  # Matane", "Zecs du Témiscamingue", "Pourvoirie Baroux", "Pourvoirie à droits
+  # exclusifs" and "Pourvoirie avec droits exclusifs" all occur. `prefixes`
+  # match case-insensitively so those variants are not silently waved through
+  # as free public land (VOCATION says "Utilisation multiple modulée" for all).
+  # Any named pourvoirie is masked, not only the exclusive-rights ones: the
+  # polygon does not say which it is, and trespassing on a lease costs more
+  # than a missed spot.
   paid_categories:
     - source_field: NOM_ZONE
       values: ["Zone d'exploitation contrôlée", "Zec"]
+      prefixes: ["Zec", "Zone d'exploitation contrôlée"]
       label_key: zec
       color: "#4ecca3"
     - source_field: NOM_ZONE
       values: ["Réserve faunique"]
+      prefixes: ["Réserve faunique"]
       label_key: wildlife_reserve
       color: "#f97316"
     - source_field: NOM_ZONE
       values: ["Pourvoirie avec droits exclusifs"]
+      prefixes: ["Pourvoirie"]
       label_key: outfitter_exclusive
       color: "#a855f7"
+    - source_field: NOM_ZONE
+      values: ["Territoires fauniques structurés"]
+      prefixes: ["Territoire faunique structuré", "Territoires fauniques structurés"]
+      label_key: structured_wildlife_territory
+      color: "#f59e0b"
+
+wildlife_territories:
+  # MFFP "Territoires fauniques structurés", field DE_TSJP. Every type is a
+  # regulated-access territory, so every type is a hard bar: being wrong costs
+  # a fine or an eviction, being cautious costs a spot.
+  paid_categories:
+    - source_field: DE_TSJP
+      values: ["Zone d'Exploitation Contrôlée"]
+      label_key: zec
+    - source_field: DE_TSJP
+      values: ["Réserve faunique"]
+      label_key: wildlife_reserve
+    - source_field: DE_TSJP
+      values: ["Pourvoirie à droits exclusifs"]
+      label_key: outfitter_exclusive
+    - source_field: DE_TSJP
+      values: ["Refuge faunique"]
+      label_key: wildlife_refuge
+    - source_field: DE_TSJP
+      values: ["Petit lac aménagé"]
+      label_key: managed_small_lake
+    - source_field: DE_TSJP
+      values: ["Aire faunique communautaire"]
+      label_key: community_wildlife_area
 
 protected_areas:
   # Polygons from the Registre des aires protégées shapefile.

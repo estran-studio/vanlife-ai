@@ -1,6 +1,7 @@
 """Region loading — the config contract every step depends on."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -49,8 +50,9 @@ def test_unknown_source_keys_land_in_extras(xx_test):
     assert xx_test.sources["public_lands"].encoding == "latin-1"
 
 
-def test_taxonomy_paid_values_flatten(xx_test):
-    assert xx_test.taxonomy.public_lands_paid_values() == ["PARK"]
+def test_taxonomy_classifies_paid_values_and_reads_road_prefix(xx_test):
+    assert xx_test.taxonomy.paid_public_lands_label("CAT", "PARK") == "land_paid"
+    assert xx_test.taxonomy.paid_public_lands_label("CAT", "OPEN") is None
     assert xx_test.taxonomy.roads_resource_prefix == "Resource"
 
 
@@ -189,3 +191,40 @@ def test_unverified_camping_rules_state_no_limit(region_id):
         assert rules.get("free_max_days") is None, (
             f"{region_id} claims a stay limit it has not verified"
         )
+
+
+# --- Paid-land classification ----------------------------------------------
+
+@pytest.mark.parametrize(
+    ("nom_zone", "label"),
+    [
+        ("Réserve faunique de Matane", "wildlife_reserve"),
+        ("Réserve faunique de Rimouski", "wildlife_reserve"),
+        ("Zec du Bas Saint-Laurent", "zec"),
+        ("Zec", "zec"),
+        ("Zecs du Témiscamingue", "zec"),
+        ("Pourvoirie Baroux", "outfitter_exclusive"),
+        ("Territoire faunique structuré de la partie sud des Laurentides",
+         "structured_wildlife_territory"),
+        ("Pourvoirie à droits exclusifs et potentiel éolien mesuré", "outfitter_exclusive"),
+        ("Territoires fauniques structurés surfaciques", "structured_wildlife_territory"),
+        ("Utilisation multiple", None),
+        ("Habitat faunique du rat musqué", None),
+        (None, None),
+    ],
+)
+def test_patp_names_are_classified_paid_by_prefix(nom_zone, label):
+    """PATP tags a réserve faunique 'Utilisation multiple modulée', so the
+    name is the only thing keeping it out of the free-land set. Matching exact
+    strings let Matane's and Rimouski's réserves through as free land."""
+    taxonomy = load_region("ca-qc").taxonomy
+    assert taxonomy.paid_public_lands_label("NOM_ZONE", nom_zone) == label
+
+
+def test_every_taxonomy_label_has_a_translation():
+    region = load_region("ca-qc")
+    tax = region.taxonomy
+    keys = {e.label_key for e in tax.public_lands_paid + tax.protected_areas_paid}
+    for lang in ("fr", "en"):
+        labels = json.loads((REPO_ROOT / "regions" / "ca-qc" / f"labels.{lang}.json").read_text())
+        assert keys <= labels.keys(), f"{lang}: missing {keys - labels.keys()}"

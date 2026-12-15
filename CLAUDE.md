@@ -20,7 +20,9 @@ The value of a spot is relational, never intrinsic: an ordinary gravel pit
 | Works | Python pipeline, `ca-qc` shipped (lands, roads, paid-zone mask) |
 | Works | Browser extension — iOverlander + AllTrails capture |
 | Works | Test + invariant + metric-gate harness (`make check`) |
-| Not built | `ca-nl` region · disturbance detector · scoring engine · GPX export |
+| Works | Area steps (`--near LAT,LON`): `ski_networks` (GPX + modelled snow), `candidates` (level-0 quarry / abandoned rail / track entries → `*.candidates.jsonl`) |
+| Works | Scoring engine (SC-1…8, spec tests green) and `plan`: ranked sleep waypoints + ski starts → `<name>.plan.gpx` |
+| Not built | `ca-nl` region · landcover/NDVI detector · hiking attractors · ground-truth labels |
 | Never built | The Rust/WASM core. `packages/core` does not exist. |
 
 Proving region and sport order: see D-007 (Gaspésie / `ca-qc`; cross-country

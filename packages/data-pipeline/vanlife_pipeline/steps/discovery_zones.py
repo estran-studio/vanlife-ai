@@ -99,7 +99,13 @@ def run(region: Region) -> None:
             FROM discovery_roads dr
             WHERE NOT EXISTS (
                 SELECT 1 FROM urban_mask u
-                WHERE ST_Intersects(ST_Transform(dr.road_geom, '{region.roads_crs}', '{region.admin_crs}'), u.geom)
+                -- always_xy: a geographic target CRS otherwise comes back (lat, lon)
+                -- while ST_Read gives the municipalities as (lon, lat), and nothing
+                -- ever intersects — the urban exclusion silently did nothing.
+                WHERE ST_Intersects(
+                    ST_Transform(dr.road_geom, '{region.roads_crs}', '{region.admin_crs}',
+                                 always_xy := true),
+                    u.geom)
             )
         ) TO '{out_parquet}' (FORMAT PARQUET);
     """

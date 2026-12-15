@@ -51,6 +51,22 @@ python3 -m venv /tmp/vanlife_pipeline_env
 # Run the pipeline for Québec (downloads ~300MB, takes ~10–15 min)
 /tmp/vanlife_pipeline_env/bin/python -m vanlife_pipeline all --region ca-qc
 
+# Around a point (outputs in output/<id>/, same --name for all four steps):
+#   access        road winter classes (AQréseau) + OSM buildings       (slow, ~2 min, once per area)
+#   candidates    quarries / abandoned rail / track entries, rated for
+#                 discretion and winter access -> <name>.candidates.jsonl (~90 s)
+#   ski_networks  public-land track networks + modelled snow *now*
+#                 -> <name>.gpx, .attractors.jsonl      (fast; rerun after each storm)
+#   plan          scores sleep spots against snowy networks -> <name>.plan.gpx (instant)
+PY=/tmp/vanlife_pipeline_env/bin/python
+AREA="--region ca-qc --near 48.45,-68.52 --radius-km 45 --name rimouski"
+$PY -m vanlife_pipeline access       $AREA
+$PY -m vanlife_pipeline candidates   $AREA
+$PY -m vanlife_pipeline ski_networks $AREA
+$PY -m vanlife_pipeline plan         --region ca-qc --name rimouski
+# `plan` also writes apps/web/static/data/<id>/area_<name>.geojson, area_<name>_access.geojson
+# and areas.json: the site lists the area under "Dormir + ski" with a roads layer.
+
 # Refresh the public registry mirrors so the web app sees what's available
 /tmp/vanlife_pipeline_env/bin/python packages/data-pipeline/scripts/build_registry.py
 

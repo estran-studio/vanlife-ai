@@ -29,6 +29,40 @@
 	let spotsLoaded = false;
 	let spotCount = 0;
 
+	// ── Sidebar / drawer ─────────────────────────────────────────────────────
+	// Docked and collapsible on wide screens; an overlay drawer on narrow ones.
+	type Category = 'free' | 'paid' | 'roads' | 'spots';
+	type Section = 'areas' | Category;
+	const NARROW_PX = 900;
+	let sidebarOpen = true;
+	let openSections: Record<Section, boolean> = { areas: true, roads: true, free: true, paid: false, spots: false };
+	const UI_KEY = 'vanlife:ui';
+
+	function saveUi() {
+		localStorage.setItem(UI_KEY, JSON.stringify({ sidebarOpen, openSections }));
+	}
+	function setSidebar(open: boolean) {
+		sidebarOpen = open;
+		saveUi();
+	}
+	function toggleSection(s: Section) {
+		openSections = { ...openSections, [s]: !openSections[s] };
+		saveUi();
+	}
+
+	// Area plans written by the pipeline (`ski_networks` + `candidates` + `plan`).
+	type Area = { name: string; file: string; access?: string; generated: string };
+	type AreaSpot = { rank: number; coords: [number, number]; props: Record<string, any> };
+	const AREA_PARTS = ['sleep', 'start', 'ski', 'access'] as const;
+	type AreaPart = (typeof AREA_PARTS)[number];
+	const SPOTS_PAGE = 5;  // sleep spots listed before "show all"
+	let areas: Area[] = [];
+	let areaShow: Record<string, Record<AreaPart, boolean>> = {};
+	let areaCrown: Record<string, boolean> = {};
+	let areaLimit: Record<string, number> = {};
+	let areaBounds: Record<string, maplibregl.LngLatBounds> = {};
+	let areaSpots: Record<string, AreaSpot[]> = {};
+
 	// ── Map view ⇄ URL hash ──────────────────────────────────────────────────
 	// `#zoom/lat/lng` (MapLibre/OSM convention) makes any view bookmarkable; the
 	// last view is also kept in localStorage so a bare reload lands where you were.
@@ -93,7 +127,7 @@
 		label_key: string;
 		dot: string;
 		visible: boolean;
-		category: 'free' | 'paid';
+		category: Category;
 	};
 
 	function buildInitialLayers(layersCfg: any): Record<string, LegendEntry> {
@@ -146,7 +180,7 @@
 		layers = { ...layers, [key]: layer };
 	}
 
-	function toggleCategory(category: 'free' | 'paid') {
+	function toggleCategory(category: Category) {
 		// If anything in the category is visible, hide all; otherwise show all.
 		const entries = Object.values(layers).filter((l) => l.category === category);
 		const anyVisible = entries.some((l) => l.visible);
@@ -155,8 +189,15 @@
 		layers = { ...layers };
 	}
 
-	$: categoryAllVisible = (cat: 'free' | 'paid') =>
-		Object.values(layers).filter((l) => l.category === cat).every((l) => l.visible);
+	const inCategory = (all: Record<string, LegendEntry>, cat: Category) =>
+		Object.entries(all).filter(([, l]) => l.category === cat);
+
+	$: categorySections = [
+		{ key: 'roads', icon: '🛣️', title: t('section_roads') },
+		{ key: 'free', icon: '✅', title: t('free_camping_header', { free_max_days: freeMaxDays }) },
+		{ key: 'paid', icon: '💰', title: t('paid_camping_header') },
+		{ key: 'spots', icon: '📍', title: t('section_spots') }
+	] as { key: Category; icon: string; title: string }[];
 
 	// ── Mode focus libres : overlay rouge sur zones payantes ────────────────
 	let exclusionMode = false;
@@ -256,8 +297,8 @@
 						'circle-opacity': 0.9,
 					},
 				});
-				// Imported spots: own markers, not gov boundaries — "free" by default.
-				const spotCategory: 'free' | 'paid' = def.cat === 'prohibited' ? 'paid' : 'free';
+				// Imported spots are the user's own markers: their own sidebar section.
+				const spotCategory: Category = 'spots';
 				layers = { ...layers, [def.key]: { id: def.key, label_key: def.label_key, dot: def.dot, visible: true, category: spotCategory } };
 			}
 
@@ -335,6 +376,207 @@
 		}
 	}
 
+	// ── Area plans ───────────────────────────────────────────────────────────
+	// `areas.json` lists what the pipeline wrote; each `area_<name>.geojson`
+	// carries ranked sleep spots, snowy ski starts and ski tracks. No file, no
+	// areas — the section simply says so.
+	const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+	const areaLayerId = (name: string, part: AreaPart) => `area-${name}-${part}`;
+	const areaPopup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, className: 'zone-popup' });
+	const SIGNAL_COLOR: Record<string, string> = { quarry: '#f43f5e', abandoned_rail: '#fb923c', track: '#38bdf8' };
+
+	// Winter-access + discretion lines shared by the popups (HTML-safe).
+	function winterLines(p: Record<string, any>): string[] {
+		if (!p.winter) return [];
+		const road = p.road_name ? `${esc(p.road_name)}${p.road_gestion ? ` (${esc(p.road_gestion)})` : ''} — ` : '';
+		const walk = p.walk_in_m != null && p.walk_in_m >= 100 ? ` · ${t('area_walk_in', { km: (p.walk_in_m / 1000).toFixed(1) })}` : '';
+		return [`${road}${t('area_winter_' + p.winter)}${walk}`];
+	}
+	function discretionLine(p: Record<string, any>): string {
+		if (p.discretion == null) return '';
+		const near = p.nearest_building_m;
+		const where = near == null ? '' : near >= 2000 ? ` · ${t('area_no_house')}` : ` · ${t('area_house_near', { m: near })}`;
+		return `${t('area_discretion', { pct: Math.round(p.discretion * 100) })}${where}`;
+	}
+
+	function sleepPopupHtml(p: Record<string, any>): string {
+		const label = p.name ? `${t('area_signal_' + p.signal)} — ${esc(p.name)}` : t('area_signal_' + p.signal);
+		const lines = [
+			t('area_tenure_' + p.tenure),
+			p.road_distance_m != null ? t('area_road', { m: Math.round(p.road_distance_m) }) : '',
+			p.area_m2 ? t('area_surface', { m2: p.area_m2 }) : '',
+			...winterLines(p),
+			discretionLine(p),
+			p.ski_id
+				? t('area_ski', {
+					km: p.ski_network_km ?? '?', away: p.ski_km_away,
+					snow: p.ski_snow_cm == null ? '?' : Math.round(p.ski_snow_cm)
+				})
+				: t('area_no_ski')
+		].filter(Boolean);
+		return `<div class="popup-inner"><strong>#${p.rank} ${label}</strong>${lines.map((l) => `<span>${l}</span>`).join('')}</div>`;
+	}
+
+	const sleepFilter = (crownOnly: boolean): any =>
+		crownOnly
+			? ['all', ['==', ['get', 'kind'], 'sleep'], ['==', ['get', 'tenure'], 'crown']]
+			: ['==', ['get', 'kind'], 'sleep'];
+
+	async function addAreaLayers() {
+		let manifest: { areas: Area[] };
+		try {
+			const res = await fetch(`${dataPath}/areas.json`);
+			if (!res.ok) return;
+			manifest = await res.json();
+		} catch {
+			return;
+		}
+		const loaded: Area[] = [];
+		for (const area of manifest.areas) {
+			const res = await fetch(`${dataPath}/${area.file}`);
+			if (!res.ok) continue;
+			const fc = await res.json();
+			const src = `area-${area.name}`;
+			const kind = (k: string) => ['==', ['get', 'kind'], k] as any;
+			map.addSource(src, { type: 'geojson', data: fc });
+			if (area.access) {
+				const roads = await fetch(`${dataPath}/${area.access}`);
+				if (roads.ok) {
+					map.addSource(`${src}-roads`, { type: 'geojson', data: await roads.json() });
+					// Winter class of each road: green plowed, light green likely,
+					// orange (dashed) uncertain, red unlikely.
+					map.addLayer({ id: areaLayerId(area.name, 'access'), type: 'line', source: `${src}-roads`, minzoom: 7,
+						layout: { 'line-cap': 'round' },
+						paint: {
+							'line-color': ['match', ['get', 'w'], 'plowed', '#22c55e', 'likely', '#86efac', 'uncertain', '#f59e0b', '#ef4444'],
+							'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1, 12, 3],
+							'line-opacity': 0.85
+						} });
+				}
+			}
+			map.addLayer({ id: areaLayerId(area.name, 'ski'), type: 'line', source: src, filter: kind('ski_network'),
+				paint: { 'line-color': '#c084fc', 'line-width': 3, 'line-opacity': 0.9 } });
+			map.addLayer({ id: areaLayerId(area.name, 'start'), type: 'circle', source: src, filter: kind('ski_start'),
+				paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-color': '#c084fc', 'circle-stroke-width': 3 } });
+			// Fill = signal; green ring = public land (CROWN), dark ring = tenure unknown.
+			map.addLayer({ id: areaLayerId(area.name, 'sleep'), type: 'circle', source: src, filter: sleepFilter(false),
+				paint: {
+					'circle-radius': ['case', ['<=', ['get', 'rank'], 5], 10, 7],
+					'circle-color': ['match', ['get', 'signal'], 'quarry', SIGNAL_COLOR.quarry, 'abandoned_rail', SIGNAL_COLOR.abandoned_rail, SIGNAL_COLOR.track],
+					'circle-stroke-width': ['case', ['==', ['get', 'tenure'], 'crown'], 4, 1.5],
+					'circle-stroke-color': ['case', ['==', ['get', 'tenure'], 'crown'], '#22c55e', '#111827']
+				} });
+
+			const bounds = new maplibregl.LngLatBounds();
+			const spots: AreaSpot[] = [];
+			for (const f of fc.features) {
+				if (f.geometry.type !== 'Point') continue;
+				bounds.extend(f.geometry.coordinates);
+				if (f.properties.kind === 'sleep') {
+					spots.push({ rank: f.properties.rank, coords: f.geometry.coordinates, props: f.properties });
+				}
+			}
+			spots.sort((a, b) => a.rank - b.rank);
+			areaBounds[area.name] = bounds;
+			areaSpots[area.name] = spots;
+			areaShow[area.name] = { sleep: true, start: true, ski: true, access: !!area.access };
+			areaCrown[area.name] = false;
+			areaLimit[area.name] = SPOTS_PAGE;
+
+			map.on('click', areaLayerId(area.name, 'sleep'), (e) => {
+				const f = e.features?.[0];
+				if (!f) return;
+				areaPopup.setLngLat((f.geometry as any).coordinates).setHTML(sleepPopupHtml(f.properties ?? {})).addTo(map);
+			});
+			map.on('click', areaLayerId(area.name, 'start'), (e) => {
+				const f = e.features?.[0];
+				if (!f) return;
+				const p = f.properties ?? {};
+				const lines = [
+					t('area_ski_start_detail', { km: p.km ?? '?', snow: p.snow_entry_cm ?? '?', high: p.snow_high_cm ?? '?' }),
+					...winterLines(p)
+				];
+				areaPopup.setLngLat((f.geometry as any).coordinates).setHTML(
+					`<div class="popup-inner"><strong>${t('area_ski_start')} ${esc(p.id)}</strong>${lines.map((l) => `<span>${l}</span>`).join('')}</div>`
+				).addTo(map);
+			});
+			if (area.access) {
+				map.on('click', areaLayerId(area.name, 'access'), (e) => {
+					// A spot or ski start under the pointer wins over the road beneath it.
+					const hit = map.queryRenderedFeatures(e.point, { layers: [areaLayerId(area.name, 'sleep'), areaLayerId(area.name, 'start')] });
+					const f = e.features?.[0];
+					if (hit.length || !f) return;
+					const p = f.properties ?? {};
+					areaPopup.setLngLat(e.lngLat).setHTML(
+						`<div class="popup-inner"><strong>${esc(p.n || '—')}</strong>` +
+						`<span>${t('area_winter_' + p.w)}</span><span>${esc(p.g)}</span></div>`
+					).addTo(map);
+				});
+			}
+			for (const part of ['sleep', 'start'] as const) {
+				const id = areaLayerId(area.name, part);
+				map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+				map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+			}
+			loaded.push(area);
+		}
+		areas = loaded;
+		areaShow = { ...areaShow };
+	}
+
+	function setAreaPart(name: string, part: AreaPart, on: boolean) {
+		areaShow[name][part] = on;
+		const id = areaLayerId(name, part);
+		if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+		areaShow = { ...areaShow };
+	}
+
+	const anyAreaPart = (show: Record<string, Record<AreaPart, boolean>>, name: string) =>
+		AREA_PARTS.some((p) => show[name]?.[p]);
+
+	function toggleArea(name: string) {
+		const target = !anyAreaPart(areaShow, name);
+		for (const part of AREA_PARTS) setAreaPart(name, part, target);
+	}
+
+	function toggleCrownOnly(name: string) {
+		areaCrown = { ...areaCrown, [name]: !areaCrown[name] };
+		map.setFilter(areaLayerId(name, 'sleep'), sleepFilter(areaCrown[name]));
+	}
+
+	function visibleSpots(name: string, limit: number, crownOnly: Record<string, boolean>): AreaSpot[] {
+		return matchingSpots(name, crownOnly).slice(0, limit);
+	}
+	const matchingSpots = (name: string, crownOnly: Record<string, boolean>): AreaSpot[] =>
+		(areaSpots[name] ?? []).filter((s) => !crownOnly[name] || s.props.tenure === 'crown');
+
+	function spotTitle(s: AreaSpot, tr: typeof t): string {
+		const base = tr('area_signal_' + s.props.signal);
+		return s.props.name ? `${base} — ${s.props.name}` : base;
+	}
+	function spotSub(s: AreaSpot, tr: typeof t): string {
+		const parts = [];
+		if (s.props.road_distance_m != null) parts.push(tr('area_road', { m: Math.round(s.props.road_distance_m) }));
+		if (s.props.winter) parts.push(tr('area_winter_short_' + s.props.winter));
+		if (s.props.nearest_building_m != null && s.props.nearest_building_m < 300) {
+			parts.push(tr('area_house_near', { m: s.props.nearest_building_m }));
+		}
+		if (s.props.ski_id) parts.push(tr('area_km_to_ski', { km: s.props.ski_km_away }));
+		return parts.join(' · ');
+	}
+
+	function flyToSpot(s: AreaSpot) {
+		map.flyTo({ center: s.coords, zoom: Math.max(map.getZoom(), 12.5) });
+		areaPopup.setLngLat(s.coords).setHTML(sleepPopupHtml(s.props)).addTo(map);
+		if (window.innerWidth < NARROW_PX) setSidebar(false);  // let the map show
+	}
+
+	function flyToArea(name: string) {
+		const b = areaBounds[name];
+		if (b && !b.isEmpty()) map.fitBounds(b, { padding: 80, maxZoom: 11 });
+		if (window.innerWidth < NARROW_PX) setSidebar(false);
+	}
+
 	// Build WMS GetMap tile URL for one entry of layers.yaml.wms[].
 	function wmsTileUrl(endpoint: string, layerNames: string[], extra = ''): string {
 		const layerParam = layerNames.map(encodeURIComponent).join('%2C');
@@ -348,6 +590,9 @@
 
 		const viewKey = `vanlife:view:${region.id}`;
 		const saved = parseView(location.hash) ?? parseView(localStorage.getItem(viewKey));
+		const savedUi = JSON.parse(localStorage.getItem(UI_KEY) ?? 'null');
+		if (savedUi?.openSections) openSections = { ...openSections, ...savedUi.openSections };
+		sidebarOpen = window.innerWidth < NARROW_PX ? false : (savedUi?.sidebarOpen ?? true);
 
 		const protocol = new Protocol();
 		maplibregl.addProtocol('pmtiles', protocol.tile);
@@ -358,6 +603,10 @@
 			center: saved?.center ?? ((config?.center ?? [0, 0]) as [number, number]),
 			zoom: saved?.zoom ?? config?.default_zoom ?? 5,
 		});
+
+		// The map lives in a flexible pane: follow the sidebar docking/collapsing.
+		const resizeObserver = new ResizeObserver(() => map.resize());
+		resizeObserver.observe(mapContainer);
 
 		// Also run on load, so a restored view is in the URL before the first move.
 		const saveView = () => {
@@ -397,6 +646,7 @@
 
 			try {
 				addDataLayers();
+				void addAreaLayers();
 				loading = false;
 			} catch (e: any) {
 				console.error(e);
@@ -447,6 +697,7 @@
 
 		(window as any).__map = map;
 		return () => {
+			resizeObserver.disconnect();
 			window.removeEventListener('hashchange', onHashChange);
 			map.remove();
 			maplibregl.removeProtocol('pmtiles');
@@ -462,11 +713,12 @@
 	</div>
 {:else}
 <div class="app-container">
-	<div bind:this={mapContainer} class="map-container" />
-
-	<div class="overlay">
-		<div class="header">
-			<h1>{t('app_name')}</h1>
+	<aside class="sidebar" class:open={sidebarOpen} aria-label={t('drawer_title')}>
+		<div class="sb-header">
+			<div class="sb-title">
+				<h1>{t('app_name')}</h1>
+				<button class="icon-btn" type="button" on:click={() => setSidebar(false)} aria-label={t('drawer_close')} title={t('drawer_close')}>‹</button>
+			</div>
 			<div class="header-right">
 				<span class="region-tag">{region?.name?.[lang]}</span>
 				<LangSwitcher />
@@ -474,66 +726,151 @@
 			</div>
 		</div>
 
-		{#if loading}
-			<div class="loader">
-				<div class="spinner"></div>
-				<p class="loader-status">{loadError || t('loading_data')}</p>
-			</div>
-		{:else}
-			<div class="stats">
-				<p class="status-line">{t('data_loaded')}</p>
-
-				<label class="exclusion-toggle" class:active={exclusionMode}>
-					<input type="checkbox" checked={exclusionMode} on:change={toggleExclusionMode} />
-					<span class="exclusion-label">
-						<span class="exclusion-icon">🚫</span>
-						<span>{t('exclusion_toggle')}</span>
-					</span>
-				</label>
-				<p class="exclusion-hint">{t('exclusion_hint')}</p>
-
-				<div class="legend">
-					<div class="legend-group legend-free">
-						<button class="legend-header legend-toggle" type="button" on:click={() => toggleCategory('free')} title={t('show_all') + ' / ' + t('hide_all')}>
-							<span class="legend-icon">✅</span>
-							<span class="legend-title">{t('free_camping_header', { free_max_days: freeMaxDays })}</span>
-							<span class="legend-action">{categoryAllVisible('free') ? t('hide_all') : t('show_all')}</span>
-						</button>
-						{#each Object.entries(layers).filter(([_, l]) => l.category === 'free') as [key, layer]}
-							<label class="legend-row" class:muted={!layer.visible}>
-								<input type="checkbox" checked={layer.visible} on:change={() => toggleLayer(key)} />
-								<span class="dot {layer.dot}"></span>
-								<span>{t(layer.label_key)}</span>
-							</label>
-						{/each}
-					</div>
-
-					<div class="legend-group legend-paid">
-						<button class="legend-header legend-toggle" type="button" on:click={() => toggleCategory('paid')} title={t('show_all') + ' / ' + t('hide_all')}>
-							<span class="legend-icon">💰</span>
-							<span class="legend-title">{t('paid_camping_header')}</span>
-							<span class="legend-action">{categoryAllVisible('paid') ? t('hide_all') : t('show_all')}</span>
-						</button>
-						{#each Object.entries(layers).filter(([_, l]) => l.category === 'paid') as [key, layer]}
-							<label class="legend-row" class:muted={!layer.visible}>
-								<input type="checkbox" checked={layer.visible} on:change={() => toggleLayer(key)} />
-								<span class="dot {layer.dot}"></span>
-								<span>{t(layer.label_key)}</span>
-							</label>
-						{/each}
-					</div>
+		<div class="sb-scroll">
+			{#if loading}
+				<div class="loader">
+					<div class="spinner"></div>
+					<p class="loader-status">{loadError || t('loading_data')}</p>
 				</div>
-
-				<div class="import-section">
-					{#if spotsLoaded}
-						<p class="import-status">{t('spots_imported', { count: spotCount })}</p>
+			{:else}
+				<!-- Sleep + ski areas written by the pipeline -->
+				<section class="sec">
+					<div class="sec-head">
+						<button class="sec-title" type="button" aria-expanded={openSections.areas} on:click={() => toggleSection('areas')}>
+							<span class="sec-icon">🛏️</span>
+							<span class="sec-name">{t('section_areas')}</span>
+							<span class="sec-count">{areas.length}</span>
+							<span class="chev" class:open={openSections.areas}>▾</span>
+						</button>
+					</div>
+					{#if openSections.areas}
+						<div class="sec-body">
+							{#if !areas.length}
+								<p class="hint">{t('area_none')}</p>
+							{/if}
+							{#each areas as area (area.name)}
+								<div class="area-card">
+									<div class="area-head">
+										<label class="area-master">
+											<input type="checkbox" checked={anyAreaPart(areaShow, area.name)} on:change={() => toggleArea(area.name)} />
+											<strong>{area.name}</strong>
+										</label>
+										<button class="chip" type="button" on:click={() => flyToArea(area.name)}>{t('area_center')}</button>
+									</div>
+									<div class="parts">
+										{#each AREA_PARTS as part}
+											{#if part !== 'access' || area.access}
+												<label class="part" class:off={!areaShow[area.name]?.[part]}>
+													<input type="checkbox" checked={areaShow[area.name]?.[part]} on:change={() => setAreaPart(area.name, part, !areaShow[area.name][part])} />
+													<span class="dot part-{part}"></span>{t('area_layer_' + part)}
+												</label>
+											{/if}
+										{/each}
+									</div>
+									<label class="crown-only">
+										<input type="checkbox" checked={areaCrown[area.name]} on:change={() => toggleCrownOnly(area.name)} />
+										<span>{t('area_crown_only')}</span>
+									</label>
+									<ol class="spot-list">
+										{#each visibleSpots(area.name, areaLimit[area.name] ?? SPOTS_PAGE, areaCrown) as s (s.props.id)}
+											<li>
+												<button class="spot" type="button" on:click={() => flyToSpot(s)}>
+													<span class="rank">{s.rank}</span>
+													<span class="sig" style="background: {SIGNAL_COLOR[s.props.signal] ?? '#38bdf8'}"></span>
+													<span class="spot-main">
+														<span class="spot-name">{spotTitle(s, t)}</span>
+														<span class="spot-sub">{spotSub(s, t)}</span>
+													</span>
+													<span class="tenure" title={t('area_tenure_' + s.props.tenure)}>{s.props.tenure === 'crown' ? '🟢' : '⚠️'}</span>
+												</button>
+											</li>
+										{/each}
+									</ol>
+									{#if matchingSpots(area.name, areaCrown).length > (areaLimit[area.name] ?? SPOTS_PAGE)}
+										<button class="chip more" type="button" on:click={() => (areaLimit = { ...areaLimit, [area.name]: 1000 })}>
+											{t('area_more', { n: matchingSpots(area.name, areaCrown).length })}
+										</button>
+									{:else if (areaLimit[area.name] ?? SPOTS_PAGE) > SPOTS_PAGE}
+										<button class="chip more" type="button" on:click={() => (areaLimit = { ...areaLimit, [area.name]: SPOTS_PAGE })}>{t('area_less')}</button>
+									{/if}
+									<p class="key">{t('area_key')}</p>
+									{#if area.access}<p class="key">{t('area_access_key')}</p>{/if}
+								</div>
+							{/each}
+						</div>
 					{/if}
-					<button class="import-btn" on:click={() => fileInput.click()}>
-						{spotsLoaded ? t('reimport_spots') : t('import_spots')}
-					</button>
-					<input bind:this={fileInput} type="file" accept=".json" style="display:none" on:change={loadSpotsFile} />
-				</div>
-			</div>
+				</section>
+
+				{#each categorySections as sec (sec.key)}
+					{@const entries = inCategory(layers, sec.key)}
+					{#if entries.length || sec.key === 'spots'}
+						<section class="sec">
+							<div class="sec-head">
+								<button class="sec-title" type="button" aria-expanded={openSections[sec.key]} on:click={() => toggleSection(sec.key)}>
+									<span class="sec-icon">{sec.icon}</span>
+									<span class="sec-name">{sec.title}</span>
+									{#if entries.length}
+										<span class="sec-count">{entries.filter(([, l]) => l.visible).length}/{entries.length}</span>
+									{/if}
+									<span class="chev" class:open={openSections[sec.key]}>▾</span>
+								</button>
+								{#if entries.length}
+									<button class="chip" type="button" on:click={() => toggleCategory(sec.key)}>
+										{entries.every(([, l]) => l.visible) ? t('hide_all') : t('show_all')}
+									</button>
+								{/if}
+							</div>
+							{#if openSections[sec.key]}
+								<div class="sec-body">
+									{#if sec.key === 'paid'}
+										<label class="exclusion-toggle" class:active={exclusionMode}>
+											<input type="checkbox" checked={exclusionMode} on:change={toggleExclusionMode} />
+											<span class="exclusion-label">
+												<span class="exclusion-icon">🚫</span>
+												<span>{t('exclusion_toggle')}</span>
+											</span>
+										</label>
+										<p class="hint">{t('exclusion_hint')}</p>
+									{/if}
+									{#each entries as [key, layer] (key)}
+										<label class="legend-row" class:muted={!layer.visible}>
+											<input type="checkbox" checked={layer.visible} on:change={() => toggleLayer(key)} />
+											<span class="dot {layer.dot}"></span>
+											<span>{t(layer.label_key)}</span>
+										</label>
+									{/each}
+									{#if sec.key === 'spots'}
+										{#if spotsLoaded}
+											<p class="hint">{t('spots_imported', { count: spotCount })}</p>
+										{/if}
+										<button class="import-btn" type="button" on:click={() => fileInput.click()}>
+											{spotsLoaded ? t('reimport_spots') : t('import_spots')}
+										</button>
+										<input bind:this={fileInput} type="file" accept=".json" style="display:none" on:change={loadSpotsFile} />
+									{/if}
+								</div>
+							{/if}
+						</section>
+					{/if}
+				{/each}
+			{/if}
+		</div>
+
+		{#if !loading}
+			<div class="sb-footer">{t('data_loaded')}</div>
+		{/if}
+	</aside>
+
+	{#if sidebarOpen}
+		<button class="backdrop" type="button" aria-label={t('drawer_close')} on:click={() => setSidebar(false)} />
+	{/if}
+
+	<div class="map-wrap">
+		<div bind:this={mapContainer} class="map-container" />
+		{#if !sidebarOpen}
+			<button class="drawer-btn" type="button" on:click={() => setSidebar(true)} aria-label={t('drawer_open')}>
+				<span>☰</span><span>{t('drawer_open')}</span>
+			</button>
 		{/if}
 	</div>
 </div>
@@ -561,87 +898,106 @@
 		overflow: hidden; background: #111;
 	}
 
-	.app-container { position: relative; width: 100vw; height: 100vh; }
-	.map-container { width: 100%; height: 100%; }
-
-	.overlay {
-		position: absolute;
-		top: 20px; left: 20px;
-		background: rgba(15, 15, 15, 0.85);
-		color: white;
-		padding: 20px;
-		border-radius: 12px;
-		box-shadow: 0 8px 32px rgba(0,0,0,0.5);
-		backdrop-filter: blur(8px);
-		border: 1px solid rgba(255,255,255,0.1);
-		width: 300px;
-		pointer-events: auto;
-		font-family: 'Inter', -apple-system, sans-serif;
-		max-height: calc(100vh - 60px);
-		overflow-y: auto;
+	.app-container {
+		--sb-w: 360px;
+		display: flex; position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden;
+		font-family: 'Inter', -apple-system, sans-serif; color: white;
 	}
+	.map-wrap { position: relative; flex: 1; min-width: 0; }
+	.map-container { position: absolute; inset: 0; }
 
-	.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
-	h1 { margin: 0; font-size: 1.1rem; font-weight: 600; letter-spacing: -0.02em; }
+	/* ── Sidebar (docked) ─────────────────────────────────────────────── */
+	.sidebar {
+		flex: 0 0 var(--sb-w); width: var(--sb-w); box-sizing: border-box;
+		display: flex; flex-direction: column; z-index: 20;
+		background: rgba(14, 14, 16, 0.97);
+		border-right: 1px solid rgba(255,255,255,0.1);
+		margin-left: calc(-1 * var(--sb-w)); visibility: hidden;
+		transition: margin-left 0.25s ease, visibility 0s 0.25s;
+	}
+	.sidebar.open { margin-left: 0; visibility: visible; transition: margin-left 0.25s ease; }
 
+	.sb-header { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+	.sb-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	h1 { margin: 0; font-size: 1.05rem; font-weight: 600; letter-spacing: -0.02em; }
 	.badge { background: #ff5500; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; text-transform: uppercase; }
+	.icon-btn { all: unset; cursor: pointer; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; font-size: 1.4rem; line-height: 1; color: #bbb; }
+	.icon-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+	.icon-btn:focus-visible, .sec-title:focus-visible, .chip:focus-visible, .spot:focus-visible, .drawer-btn:focus-visible { outline: 2px solid #ff5500; outline-offset: 2px; }
 
-	.loader { display: flex; flex-direction: column; align-items: center; padding: 20px 0; gap: 10px; width: 100%; }
+	.sb-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 12px; }
+	.sb-footer { padding: 8px 16px; font-size: 0.72rem; color: #8a8a8a; border-top: 1px solid rgba(255,255,255,0.08); }
+
+	.loader { display: flex; flex-direction: column; align-items: center; padding: 28px 16px; gap: 10px; }
 	.spinner { width: 30px; height: 30px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #ff5500; border-radius: 50%; animation: spin 1s linear infinite; }
 	.loader-status { margin: 0; font-size: 0.78rem; text-align: center; line-height: 1.4; color: #d4d4d4; word-break: break-word; }
 	@keyframes spin { to { transform: rotate(360deg); } }
 
-	.stats { font-size: 0.85rem; }
-	.status-line { margin: 0 0 10px; }
+	/* ── Sections (accordion) ─────────────────────────────────────────── */
+	.sec { border-bottom: 1px solid rgba(255,255,255,0.06); }
+	.sec-head { display: flex; align-items: center; gap: 8px; padding-right: 12px; }
+	.sec-title {
+		all: unset; box-sizing: border-box; flex: 1; min-width: 0;
+		display: flex; align-items: center; gap: 10px; padding: 13px 8px 13px 16px; cursor: pointer;
+		font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #e5e5e5;
+	}
+	.sec-title:hover { color: #fff; }
+	.sec-icon { font-size: 1rem; }
+	.sec-name { flex: 1; min-width: 0; }
+	.sec-count { font-size: 0.7rem; font-weight: 500; text-transform: none; letter-spacing: 0; color: #9a9a9a; background: rgba(255,255,255,0.07); padding: 1px 7px; border-radius: 10px; }
+	.chev { color: #888; transition: transform 0.15s; transform: rotate(-90deg); }
+	.chev.open { transform: none; }
+	.chip {
+		all: unset; cursor: pointer; white-space: nowrap; font-size: 0.7rem; padding: 4px 9px; border-radius: 6px;
+		color: #ff8a4c; background: rgba(255,85,0,0.12); border: 1px solid rgba(255,85,0,0.3);
+	}
+	.chip:hover { background: rgba(255,85,0,0.25); }
+	.chip.more { align-self: flex-start; }
+	.sec-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 16px 14px; }
+	.hint, .key { margin: 0; font-size: 0.72rem; color: #8a8a8a; line-height: 1.4; }
+
+	.legend-row { display: flex; align-items: center; gap: 10px; font-size: 0.84rem; cursor: pointer; user-select: none; padding: 4px 0; transition: opacity 0.2s; }
+	.legend-row.muted { opacity: 0.4; }
+	input[type="checkbox"] { accent-color: #ff5500; width: 16px; height: 16px; cursor: pointer; flex-shrink: 0; margin: 0; }
 
 	.exclusion-toggle {
-		display: flex; align-items: center; gap: 8px;
-		padding: 8px 10px; margin-bottom: 6px;
-		background: rgba(220, 38, 38, 0.08);
-		border: 1px solid rgba(220, 38, 38, 0.25);
-		border-radius: 8px;
-		cursor: pointer; user-select: none;
-		font-size: 0.82rem; font-weight: 500;
+		display: flex; align-items: center; gap: 8px; padding: 9px 10px;
+		background: rgba(220, 38, 38, 0.08); border: 1px solid rgba(220, 38, 38, 0.25); border-radius: 8px;
+		cursor: pointer; user-select: none; font-size: 0.82rem; font-weight: 500;
 		transition: background 0.15s, border-color 0.15s;
 	}
 	.exclusion-toggle:hover { background: rgba(220, 38, 38, 0.14); }
 	.exclusion-toggle.active { background: rgba(220, 38, 38, 0.20); border-color: rgba(220, 38, 38, 0.55); }
-	.exclusion-toggle input[type="checkbox"] { accent-color: #dc2626; width: 14px; height: 14px; cursor: pointer; flex-shrink: 0; }
+	.exclusion-toggle input[type="checkbox"] { accent-color: #dc2626; }
 	.exclusion-label { display: flex; align-items: center; gap: 6px; }
-	.exclusion-icon { font-size: 0.95rem; }
-	.exclusion-hint { font-size: 0.7rem; color: #888; margin: 0 0 12px; line-height: 1.35; padding: 0 2px; }
 
-	.legend { display: flex; flex-direction: column; gap: 14px; }
-	.legend-group { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); }
-	.legend-group.legend-free { background: rgba(74, 222, 128, 0.06); border-color: rgba(74, 222, 128, 0.18); }
-	.legend-group.legend-paid { background: rgba(248, 113, 113, 0.06); border-color: rgba(248, 113, 113, 0.18); }
-	.legend-header { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #d4d4d4; margin-bottom: 2px; }
-	.legend-icon { font-size: 0.85rem; }
-	.legend-toggle {
-		all: unset;
-		display: flex; align-items: center; gap: 6px;
-		width: 100%; cursor: pointer;
-		font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
-		color: #d4d4d4; margin-bottom: 4px;
-		padding: 2px 0;
-		border-radius: 4px;
-		transition: color 0.15s;
+	/* ── Area cards ───────────────────────────────────────────────────── */
+	.area-card { display: flex; flex-direction: column; gap: 9px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); }
+	.area-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	.area-master { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.9rem; text-transform: capitalize; }
+	.parts { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+	.part { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; cursor: pointer; user-select: none; }
+	.part.off { opacity: 0.4; }
+	.crown-only { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; cursor: pointer; user-select: none; }
+	.spot-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+	.spot {
+		all: unset; box-sizing: border-box; width: 100%; cursor: pointer;
+		display: grid; grid-template-columns: 22px 10px 1fr auto; align-items: center; gap: 8px;
+		padding: 7px 6px; border-radius: 8px;
 	}
-	.legend-toggle:hover { color: #ffffff; }
-	.legend-toggle:focus-visible { outline: 2px solid #ff5500; outline-offset: 2px; }
-	.legend-title { flex: 1; }
-	.legend-action {
-		font-size: 0.65rem; text-transform: none; letter-spacing: 0;
-		color: #888; font-weight: 500;
-		padding: 1px 6px; border-radius: 4px;
-		background: rgba(255,255,255,0.04);
-	}
-	.legend-toggle:hover .legend-action { color: #ff5500; background: rgba(255,85,0,0.1); }
-	.legend-row { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; cursor: pointer; user-select: none; transition: opacity 0.2s; }
-	.legend-row.muted { opacity: 0.4; }
-	.legend-row input[type="checkbox"] { accent-color: #ff5500; width: 14px; height: 14px; cursor: pointer; flex-shrink: 0; }
+	.spot:hover { background: rgba(255,255,255,0.07); }
+	.rank { font-size: 0.72rem; font-weight: 700; color: #bbb; text-align: right; }
+	.sig { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(0,0,0,0.5); }
+	.spot-main { display: flex; flex-direction: column; min-width: 0; }
+	.spot-name { font-size: 0.82rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.spot-sub { font-size: 0.7rem; color: #8a8a8a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.tenure { font-size: 0.75rem; }
 
 	.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+	.dot.part-sleep { background: #f43f5e; box-shadow: 0 0 0 2px #22c55e; }
+	.dot.part-start { background: #fff; box-shadow: 0 0 0 2px #c084fc; }
+	.dot.part-ski { width: 14px; height: 3px; border-radius: 2px; background: #c084fc; }
+	.dot.part-access { width: 14px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #22c55e 33%, #f59e0b 33% 66%, #ef4444 66%); }
 	.dot.zec        { background: #6b7c4e; }
 	.dot.reserve    { background: #f5b942; }
 	.dot.pourvoirie { background: #8a9080; }
@@ -656,17 +1012,34 @@
 	.dot.spot-service    { background: #fbbf24; }
 	.dot.spot-prohibited { background: #f87171; }
 
-	.import-section { margin-top: 14px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 12px; }
-	.import-status { margin: 0 0 8px; font-size: 0.8rem; color: #aaa; }
 	.import-btn {
-		width: 100%; padding: 8px 12px;
-		background: rgba(255,85,0,0.15);
-		border: 1px solid rgba(255,85,0,0.4);
-		color: #ff5500; border-radius: 6px;
-		font-size: 0.82rem; font-weight: 600;
-		cursor: pointer; transition: background 0.2s;
+		width: 100%; padding: 9px 12px; background: rgba(255,85,0,0.15); border: 1px solid rgba(255,85,0,0.4);
+		color: #ff5500; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: background 0.2s;
 	}
 	.import-btn:hover { background: rgba(255,85,0,0.25); }
+
+	/* ── Drawer button + narrow screens ───────────────────────────────── */
+	.drawer-btn {
+		position: absolute; top: 12px; left: 12px; z-index: 10;
+		display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer;
+		background: rgba(14,14,16,0.92); color: #fff; border: 1px solid rgba(255,255,255,0.15); border-radius: 10px;
+		font: 600 0.85rem 'Inter', -apple-system, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+	}
+	.drawer-btn:hover { background: rgba(30,30,34,0.95); }
+	.backdrop { display: none; }
+	@media (max-width: 899px) {
+		.sidebar {
+			position: absolute; top: 0; bottom: 0; left: 0; z-index: 30;
+			flex-basis: auto; width: min(92vw, 380px); margin-left: 0;
+			transform: translateX(-100%); box-shadow: 0 0 40px rgba(0,0,0,0.6);
+			transition: transform 0.25s ease, visibility 0s 0.25s;
+		}
+		.sidebar.open { transform: none; transition: transform 0.25s ease; }
+		.backdrop { display: block; position: absolute; inset: 0; z-index: 25; border: 0; padding: 0; background: rgba(0,0,0,0.45); }
+		.map-wrap { flex: 1 1 100%; }
+		.spot { padding: 10px 6px; }
+		.legend-row { padding: 7px 0; }
+	}
 
 	/* Popups */
 	:global(.zone-popup .maplibregl-popup-content) {

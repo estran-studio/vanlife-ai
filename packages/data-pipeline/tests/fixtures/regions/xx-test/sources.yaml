@@ -8,8 +8,8 @@ sources:
     crs: "EPSG:3857"
     columns: { category: "CAT" }
   roads_osm:
-    type: overpass
-    url: "https://example.invalid/interpreter"
+    type: pbf
+    url: "https://example.invalid/xx.osm.pbf"
     archive: roads_osm
     highway_types: [track, unclassified]   # unknown key -> extras
 osm:

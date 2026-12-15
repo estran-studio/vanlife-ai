@@ -57,7 +57,6 @@ def _read_yaml(path: Path) -> dict[str, Any] | None:
 class SourceType(str, Enum):
     """How the downloader handles an input dataset."""
     SHAPEFILE = "shapefile"      # zip download + shp → parquet
-    OVERPASS = "overpass"        # tiled OSM Overpass query → parquet
     PBF = "pbf"                  # Geofabrik .osm.pbf extract → parquet
     ARCGIS_REST = "arcgis_rest"  # paginated ArcGIS FeatureServer query → parquet
 
@@ -91,6 +90,14 @@ class TaxonomyEntry:
     values: list[str]
     label_key: str
     color: str | None = None
+    # Name prefixes that also match (case-insensitive), for open-ended vocabularies.
+    prefixes: list[str] = field(default_factory=list)
+
+    def matches(self, value: str) -> bool:
+        v = value.casefold()
+        return any(v == x.casefold() for x in self.values) or any(
+            v.startswith(p.casefold()) for p in self.prefixes
+        )
 
 
 @dataclass
@@ -127,6 +134,7 @@ class Taxonomy:
     public_lands_free: list[TaxonomyEntry] = field(default_factory=list)
     public_lands_paid: list[TaxonomyEntry] = field(default_factory=list)
     protected_areas_paid: list[TaxonomyEntry] = field(default_factory=list)
+    wildlife_territories_paid: list[TaxonomyEntry] = field(default_factory=list)
     # Exclusion-model regions populate these two instead of the lists above.
     hard_exclusions: list[ExclusionEntry] = field(default_factory=list)
     tenure_layers: list[TenureLayer] = field(default_factory=list)
@@ -142,11 +150,13 @@ class Taxonomy:
 
         pl = data.get("public_lands", {}) or {}
         pa = data.get("protected_areas", {}) or {}
+        wt = data.get("wildlife_territories", {}) or {}
         rd = data.get("roads", {}) or {}
         return cls(
             public_lands_free=_entries(pl.get("free_categories")),
             public_lands_paid=_entries(pl.get("paid_categories")),
             protected_areas_paid=_entries(pa.get("paid_categories")),
+            wildlife_territories_paid=_entries(wt.get("paid_categories")),
             hard_exclusions=[
                 ExclusionEntry(**row) for row in (data.get("hard_exclusions") or [])
             ],
@@ -160,12 +170,19 @@ class Taxonomy:
         """Source keys whose polygons form the hard-exclusion mask."""
         return [e.source for e in self.hard_exclusions]
 
-    def public_lands_paid_values(self) -> list[str]:
-        """All NOM_ZONE-style values flagged as paid in PATP."""
-        out: list[str] = []
+    def paid_public_lands_label(self, source_field: str, value: object) -> str | None:
+        """Label key of the first paid category matching `value`, else None.
+
+        PATP names are not a closed vocabulary ("Réserve faunique de Matane",
+        "Zec du Bas Saint-Laurent"), so entries may match by prefix as well as
+        exactly. Every consumer of the paid mask classifies through here.
+        """
+        if not isinstance(value, str):
+            return None
         for e in self.public_lands_paid:
-            out.extend(e.values)
-        return out
+            if e.source_field == source_field and e.matches(value):
+                return e.label_key
+        return None
 
 
 class TenureModel(str, Enum):

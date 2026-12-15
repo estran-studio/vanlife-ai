@@ -1,10 +1,4 @@
-"""Executable specification for the scoring engine (milestone 003).
-
-Every test here is marked `spec`: it describes behaviour that does not exist
-yet and is excluded from `make check`. Implementing 003 means making these
-pass and deleting the marker line at the bottom of this docstring's module.
-
-Run them with `make spec` to see what is left to build.
+"""Executable specification for the scoring engine (milestone 003, done).
 
 Not one of these tests asserts a specific score. They assert *relations* —
 which is the only way to specify a heuristic whose right answer nobody knows.
@@ -15,8 +9,6 @@ import pytest
 
 from vanlife_pipeline.scoring import ScoreWeights, score_candidates
 from vanlife_pipeline.spots import Attractor, Candidate, Signal, Tenure
-
-pytestmark = pytest.mark.spec
 
 
 def _c(id: str, lon: float, lat: float, **kw) -> Candidate:
@@ -149,3 +141,50 @@ def test_weights_are_overridable_per_trip():
     attractor_led = score_candidates(cands, [HIKE], ScoreWeights(attractor=0.9, signal=0.05))
     signal_led = score_candidates(cands, [HIKE], ScoreWeights(attractor=0.05, signal=0.9))
     assert attractor_led[0].score != signal_led[0].score
+
+
+# SC-9 / SC-10 ---------------------------------------------------------------
+
+from vanlife_pipeline.spots import WinterAccess  # noqa: E402
+
+WINTER_ON = ScoreWeights(winter=0.3)
+
+
+def test_sc9_more_discretion_never_lowers_the_score():
+    scores = [
+        score_candidates([_c("x", -29.5, 40.6, discretion=d)], [HIKE])[0].score
+        for d in (0.0, 0.2, 0.5, 0.9, 1.0)
+    ]
+    assert scores == sorted(scores) and scores[0] < scores[-1]
+
+
+def test_sc9_unknown_discretion_is_neutral_not_a_penalty():
+    unknown = score_candidates([_c("x", -29.5, 40.6)], [HIKE])[0].score
+    low = score_candidates([_c("x", -29.5, 40.6, discretion=0.0)], [HIKE])[0].score
+    high = score_candidates([_c("x", -29.5, 40.6, discretion=1.0)], [HIKE])[0].score
+    assert low < unknown < high
+
+
+def test_sc10_better_winter_class_never_scores_lower():
+    order = [WinterAccess.UNLIKELY, WinterAccess.UNCERTAIN, WinterAccess.LIKELY, WinterAccess.PLOWED]
+    scores = [
+        score_candidates([_c("x", -29.5, 40.6, winter=w, walk_in_m=0)], [HIKE], WINTER_ON)[0].score
+        for w in order
+    ]
+    assert scores == sorted(scores) and scores[0] < scores[-1]
+
+
+def test_sc10_a_longer_walk_in_never_scores_higher():
+    scores = [
+        score_candidates(
+            [_c("x", -29.5, 40.6, winter=WinterAccess.LIKELY, walk_in_m=w)], [HIKE], WINTER_ON
+        )[0].score
+        for w in (0, 300, 1000, 3000, 8000)
+    ]
+    assert scores == sorted(scores, reverse=True) and scores[0] > scores[-1]
+
+
+def test_winter_is_ignored_unless_asked_for():
+    plowed = score_candidates([_c("x", -29.5, 40.6, winter=WinterAccess.PLOWED, walk_in_m=0)], [HIKE])[0]
+    closed = score_candidates([_c("x", -29.5, 40.6, winter=WinterAccess.UNLIKELY, walk_in_m=9000)], [HIKE])[0]
+    assert plowed.score == closed.score

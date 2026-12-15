@@ -12,33 +12,33 @@ sources:
       vocation: VOCATION
       region_admin: NO_REG_ADM
 
-  # PRIMARY road source: OSM via Overpass. Coverage of forestry/track roads is
+  # PRIMARY road source: OSM (Geofabrik extract). Coverage of forestry/track roads is
   # ~38× denser than AQréseau in actively-logged territory (validated against
   # Réserve faunique La Vérendrye: AQréseau 0.02 km/km², OSM 0.79 km/km²).
   # OSM is also universally available — every future region we add can use the
   # same downloader by just declaring its bbox.
   roads_osm:
-    type: overpass
-    url: https://overpass-api.de/api/interpreter
-    archive: roads_osm           # tile JSON cache lives under raw/<id>/<archive>/
+    type: pbf
+    # Geofabrik extract: dated, one request, no rate limit. Replaced Overpass,
+    # which banned the build machine.
+    url: https://download.geofabrik.de/north-america/canada/quebec/quebec-latest.osm.pbf
+    archive: roads_osm           # the .pbf is cached under raw/<id>/<archive>/
     crs: "EPSG:3798"             # metric CRS the WKB is reprojected into (matches roads_crs)
     output_basename: quebec_roads_osm
     # `highway=service` deliberately excluded: in southern Quebec (densely
     # populated tiles) it's 80% parking-lot/driveway noise (e.g. tile 0,2 →
     # 140k service vs 13k track). It costs ~10× the bandwidth/storage for
     # data that doesn't represent backcountry access. Keep this list lean.
-    highway_filter:
+    highway_types:
       - track            # forestry / dirt — the bread and butter
       - unclassified     # rural connectors
       - tertiary         # paved liaisons toward backcountry
-    tile_size_deg: 2.0
-    request_delay_s: 1.5
 
-  # FALLBACK: AQréseau MERN. Only fetched if the Overpass primary fails (e.g.
-  # rate-limited, regional outage). Schema kept for road_zones step compat.
+  # AQréseau MERN. Its geometry is the fallback for roads_osm, but it is always
+  # downloaded: `Gestion` (who maintains the road) and `ClsRte` are what the
+  # winter-access model reads, and OSM carries nothing about winter service.
   roads:
     type: shapefile
-    fallback_for: roads_osm
     url: https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/ESRI(SHP)/AQreseau_SHP.zip
     archive: roads
     shapefile: AQ_ROUTES.shp
@@ -71,6 +71,22 @@ sources:
       designation: DESIG_GR
       name: TOPONYME
 
-# OSM overpass: not a download per se but the pipeline uses these bounds.
+  # Structured wildlife territories (MFFP): the authoritative extents of ZEC,
+  # réserves fauniques, pourvoiries à droits exclusifs, refuges, petits lacs
+  # aménagés and aires fauniques communautaires. PATP only carries scattered
+  # fragments of these (a point inside the real ZEC du Bas-Saint-Laurent can sit
+  # in an unrelated PATP polygon), so the paid mask must read this layer.
+  # Licence: CC-BY-NC-ND 4.0 (Données Québec) — personal use, no derivative redistribution.
+  wildlife_territories:
+    url: https://diffusion.mffp.gouv.qc.ca/Diffusion/DonneeGratuite/Faune/TFS/SHP/Territoires_Fauniques_Structures_SHP.zip
+    archive: tfs
+    shapefile: Territoires_Fauniques_Structures.shp
+    encoding: utf-8
+    crs: "EPSG:32198"
+    columns:
+      designation: DE_TSJP
+      name: NM_TSJP
+
+# OSM POI bounds, used by the osm_spots step (still an Overpass query).
 osm:
   bbox: [44.9, -79.8, 62.6, -57.1]   # south, west, north, east  (Overpass order)

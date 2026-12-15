@@ -12,7 +12,7 @@ in a metric CRS project on the way in and out.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
 
@@ -59,6 +59,21 @@ class Tenure(str, Enum):
         return {cls.CROWN: 0.0, cls.UNKNOWN: 0.4, cls.PRIVATE_TITLE: 0.9}[tenure]
 
 
+class WinterAccess(str, Enum):
+    """Can a van get there in winter? An estimate from who maintains the road
+    and whether people live along it — never an observation.
+    """
+    PLOWED = "plowed"        # provincial network: plowed
+    LIKELY = "likely"        # municipal road with year-round dwellings
+    UNCERTAIN = "uncertain"  # forest/resource road, or no dwellings: maybe
+    UNLIKELY = "unlikely"    # private or unbuilt: assume closed
+
+    @classmethod
+    def score(cls, access: WinterAccess) -> float:
+        """Confidence in [0,1] that a van reaches the road in winter."""
+        return {cls.PLOWED: 1.0, cls.LIKELY: 0.8, cls.UNCERTAIN: 0.4, cls.UNLIKELY: 0.05}[access]
+
+
 @dataclass(frozen=True)
 class Candidate:
     """One place we might sleep. Immutable — scoring returns new records."""
@@ -71,6 +86,32 @@ class Candidate:
     score: float | None = None
     region_id: str = ""
     props: dict[str, Any] = field(default_factory=dict)
+    # How unobserved the place is, in [0,1], from nearby buildings (1 = alone).
+    discretion: float | None = None
+    # Winter reach of the nearest road, and the walk from where the plowing
+    # is likely to end (network metres, including the gap to the road).
+    winter: WinterAccess | None = None
+    walk_in_m: float | None = None
+
+    def to_record(self) -> dict[str, Any]:
+        """JSON-safe dict — the on-disk form (`*.jsonl`, one per line)."""
+        d = asdict(self)
+        d["signal"] = self.signal.value
+        d["tenure"] = self.tenure.value
+        d["winter"] = self.winter.value if self.winter else None
+        return d
+
+    @classmethod
+    def from_record(cls, rec: dict[str, Any]) -> Candidate:
+        winter = rec.get("winter")
+        return cls(
+            **{
+                **rec,
+                "signal": Signal(rec["signal"]),
+                "tenure": Tenure(rec["tenure"]),
+                "winter": WinterAccess(winter) if winter else None,
+            }
+        )
 
 
 @dataclass(frozen=True)
@@ -85,6 +126,14 @@ class Attractor:
     lat: float
     kind: str
     weight: float = 1.0
+    props: dict[str, Any] = field(default_factory=dict)
+
+    def to_record(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_record(cls, rec: dict[str, Any]) -> Attractor:
+        return cls(**rec)
 
 
 def candidate_ids(candidates: Sequence[Candidate]) -> set[str]:

@@ -98,7 +98,7 @@ data_layers:
 
   - id: discovery-roads-layer
     label_key: resource_access_roads
-    category: free
+    category: roads
     dot: road
     source:
       kind: pmtiles
